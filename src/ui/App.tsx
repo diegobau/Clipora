@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { listen } from '@tauri-apps/api/event';
+import { ArrowDownToLine, Check, Clock3, Copy, Image as ImageIcon, Moon, MousePointer2, Sun, X } from 'lucide-react';
+import { usePreferences } from '../state';
+import { selectionFromDrag, type Point } from '../selection';
+import { Button } from './Button';
+
+type Capture = { id: string; width: number; height: number; createdAt: number; copied: boolean };
+type View = 'main' | 'selector' | 'preview';
+const unavailable = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+async function currentView(): Promise<View> {
+  const query = new URLSearchParams(location.search).get('view');
+  if (query === 'selector' || query === 'preview') return query;
+  try {
+    const label = getCurrentWindow().label;
+    if (label === 'selector' || label === 'preview') return label;
+  } catch { /* Browser preview falls back to the primary view. */ }
+  return 'main';
+}
+
+export default function App() {
+  const [view, setView] = useState<View>('main');
+  const [captures, setCaptures] = useState<Capture[]>([]);
+  const [featured, setFeatured] = useState<Capture | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [snapshotSize, setSnapshotSize] = useState({ width: 0, height: 0 });
+  const [drag, setDrag] = useState<{ start: Point; end: Point } | null>(null);
+  const [keyboardSelection, setKeyboardSelection] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const startRef = useRef<Point | null>(null);
+  const keyboardRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const { appearance, setAppearance } = usePreferences();
+
+  const refresh = useCallback(async () => {
+    try { setCaptures(await invoke<Capture[]>('list_captures')); setError(''); }
+    catch (e) { setError(`History unavailable: ${unavailable(e)}`); }
+  }, []);
+
+  useEffect(() => { void currentView().then(setView); }, []);
+  useEffect(() => {
+    if (view !== 'main') return;
+    void refresh();
+    let unlisten: (() => void) | undefined;
+    void listen('capture-saved', () => { void refresh(); }).then((stop) => { unlisten = stop; });
+    return () => unlisten?.();
+  }, [view, refresh]);
+
+  const report = (action: () => Promise<void>) => {
+    setBusy(true); setError('');
+    void action().catch((e) => setError(unavailable(e))).finally(() => setBusy(false));
+  };
+  const startCapture = () => report(async () => { await invoke('start_capture'); });
+
+  useEffect(() => {
+    if (view !== 'selector') return;
+    let cancelled = false;
+    const cancel = () => { void invoke('cancel_selection').catch((e) => setError(unavailable(e))); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { cancel(); return; }
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      const current = keyboardRectRef.current;
+      if (event.key === 'Enter') {
+        if (current?.width && current.height) report(async () => { await invoke('finish_selection', { selection: current }); });
+        return;
+      }
+      const step = event.shiftKey ? 10 : 1;
+      const rect = current ?? { x: Math.floor(snapshotSize.width / 2), y: Math.floor(snapshotSize.height / 2), width: 1, height: 1 };
+      const next = event.key === 'ArrowLeft' ? (event.shiftKey ? { ...rect, x: Math.max(0, rect.x - step), width: Math.min(snapshotSize.width, rect.width + step) } : { ...rect, x: Math.max(0, rect.x - step) })
+        : event.key === 'ArrowRight' ? (event.shiftKey ? { ...rect, width: Math.min(snapshotSize.width - rect.x, rect.width + step) } : { ...rect, x: Math.min(snapshotSize.width - rect.width, rect.x + step) })
+          : event.key === 'ArrowUp' ? (event.shiftKey ? { ...rect, y: Math.max(0, rect.y - step), height: Math.min(snapshotSize.height, rect.height + step) } : { ...rect, y: Math.max(0, rect.y - step) })
+            : (event.shiftKey ? { ...rect, height: Math.min(snapshotSize.height - rect.y, rect.height + step) } : { ...rect, y: Math.min(snapshotSize.height - rect.height, rect.y + step) });
+      keyboardRectRef.current = next;
+      setKeyboardSelection(next);
+    };
+    window.addEventListener('keydown', onKey);
+    void invoke<{ width: number; height: number }>('selection_info').then((size) => { if (!cancelled) { setSnapshotSize(size); setKeyboardSelection(null); } }).catch((e) => setError(unavailable(e)));
+    return () => { cancelled = true; window.removeEventListener('keydown', onKey); };
+  }, [view]);
+
+  const pointAt = (event: PointerEvent): Point => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  const endSelection = () => {
+    if (!drag || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const scaleX = snapshotSize.width / rect.width;
+    const scaleY = snapshotSize.height / rect.height;
+    // Overlay scale can differ by axis when the viewport is resized; use physical-axis scales.
+    const start = { x: drag.start.x * scaleX, y: drag.start.y * scaleY };
+    const end = { x: drag.end.x * scaleX, y: drag.end.y * scaleY };
+    const selection = selectionFromDrag(start, end, 1, snapshotSize.width, snapshotSize.height);
+    setDrag(null); startRef.current = null;
+    if (!selection.width || !selection.height) return;
+    report(async () => { await invoke('finish_selection', { selection }); });
+  };
+
+  const getPreview = (capture: Capture) => convertFileSrc(`thumb-${capture.id}`, 'clipora');
+  const time = (ms: number) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
+
+  if (view === 'selector') return <main className="selector" aria-label="Screen selection">
+    <img className="snapshot" src={convertFileSrc('snapshot', 'clipora')} alt="Frozen desktop snapshot" draggable={false} />
+    <div ref={canvasRef} className="selection-canvas" role="application" aria-label="Selection canvas. Use arrow keys to move, Shift and arrows to resize, Enter to confirm, or Escape to cancel." onPointerDown={(event) => { setKeyboardSelection(null); event.currentTarget.setPointerCapture(event.pointerId); const p = pointAt(event); startRef.current = p; setDrag({ start: p, end: p }); }} onPointerMove={(event) => { if (startRef.current) setDrag({ start: startRef.current, end: pointAt(event) }); }} onPointerUp={endSelection}>
+      {drag && <div className="selection-box" style={{ left: Math.min(drag.start.x, drag.end.x), top: Math.min(drag.start.y, drag.end.y), width: Math.abs(drag.end.x - drag.start.x), height: Math.abs(drag.end.y - drag.start.y) }} />}
+      {!drag && keyboardSelection && <div className="selection-box" style={{ left: keyboardSelection.x * (canvasRef.current?.clientWidth ?? 0) / snapshotSize.width, top: keyboardSelection.y * (canvasRef.current?.clientHeight ?? 0) / snapshotSize.height, width: keyboardSelection.width * (canvasRef.current?.clientWidth ?? 0) / snapshotSize.width, height: keyboardSelection.height * (canvasRef.current?.clientHeight ?? 0) / snapshotSize.height }} />}
+    </div>
+    <div className="selector-hint"><MousePointer2 size={15} /> Drag or use arrows · Shift + arrows resize · Enter confirms · Esc cancels</div>
+    {error && <div className="toast" role="alert">{error}</div>}
+  </main>;
+
+  if (view === 'preview') return <Preview onError={setError} />;
+
+  return <main className="app-shell" data-theme={appearance}>
+    <header className="topbar"><a className="brand" href="#history" aria-label="Clipora home"><span className="brand-mark" aria-hidden="true" />Clipora</a><div className="top-actions"><Button aria-label={`Switch to ${appearance === 'dark' ? 'light' : 'dark'} appearance`} onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}>{appearance === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button><Button aria-label="Start a capture" variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capture</Button></div></header>
+    <section className="content" id="history"><div className="page-heading"><div><p className="eyebrow">YOUR LIBRARY</p><h1>Recent captures</h1><p className="subheading">Private, stored on this device.</p></div><span className="count">{captures.length} {captures.length === 1 ? 'item' : 'items'}</span></div>
+      {error && <div className="error-banner" role="alert">{error}</div>}
+      {!captures.length ? <div className="empty-state"><span className="empty-icon"><ImageIcon size={25} /></span><h2>No captures yet</h2><p>Your saved captures will appear here.</p><Button variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Start a capture</Button></div> : <div className="capture-grid" role="list" aria-label="Capture history">{captures.map((capture) => <article key={capture.id} className={`capture-card ${featured?.id === capture.id ? 'selected' : ''}`} role="listitem" tabIndex={0} onClick={() => setFeatured(capture)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFeatured(capture); } }}><img className="capture-thumb" src={getPreview(capture)} alt={`Capture, ${capture.width} by ${capture.height} pixels`} loading="lazy" /><div className="capture-meta"><div><strong>{capture.width} × {capture.height}</strong><span><Clock3 size={13} /> {time(capture.createdAt)}</span></div>{capture.copied && <span className="copied"><Check size={13} /> Copied</span>}</div></article>)}</div>}
+      {featured && <section className="detail-panel" aria-label="Selected capture"><div className="detail-heading"><div><p className="eyebrow">CAPTURE DETAILS</p><h2>{featured.width} × {featured.height}</h2></div><Button aria-label="Close details" onClick={() => setFeatured(null)}><X size={17} /></Button></div><img src={convertFileSrc(featured.id, 'clipora')} alt="Selected full capture" /><span className="muted">{featured.copied ? 'Copied to clipboard' : 'Not copied'}</span></section>}
+    </section>
+  </main>;
+}
+
+function Preview({ onError }: { onError: (message: string) => void }) {
+  const [capture, setCapture] = useState<Capture | null>(null);
+  const [status, setStatus] = useState('Ready to drag');
+  const [down, setDown] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => { void invoke<Capture>('preview_capture').then(setCapture).catch((e) => onError(unavailable(e))); }, [onError]);
+  const dragCapture = async () => {
+    if (!capture) return;
+    setStatus('Starting native drag…');
+    try { await invoke('drag_capture', { id: capture.id }); setStatus('Drag complete'); }
+    catch (e) { setStatus(`Drag failed: ${unavailable(e)}`); }
+  };
+  useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') void invoke('dismiss_preview').catch((err) => onError(unavailable(err))); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onError]);
+  return <main className="preview-window"><div className="preview-title"><span className="brand-mark" /> <strong>Clipora capture</strong><Button aria-label="Dismiss preview" onClick={() => { void invoke('dismiss_preview').catch((e) => onError(unavailable(e))); }}><X size={17} /></Button></div>{capture ? <><img className="preview-image" src={convertFileSrc(`thumb-${capture.id}`, 'clipora')} alt={`Capture preview, ${capture.width} by ${capture.height} pixels`} onPointerDown={(e) => setDown({ x: e.clientX, y: e.clientY })} onPointerUp={(e) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 6) void dragCapture(); setDown(null); }} /><div className="preview-actions"><Button variant="primary" onClick={() => void dragCapture()}><ArrowDownToLine size={16} /> Drag to app</Button><span><Copy size={14} /> {capture.copied ? 'Copied' : 'Not copied'}</span></div><p role="status" className="muted">{status} · Drag from image or use “Drag to app”.</p></> : <p role="status" className="muted">Loading latest capture…</p>}</main>;
+}
