@@ -249,14 +249,25 @@ async fn drag_capture(app: AppHandle, webview: WebviewWindow, id: String) -> App
         let engine = app.state::<Engine>();
         let path = history::asset_path(&engine.root, &id, false).filter(|p| p.is_file()).ok_or("Capture file unavailable")?;
         let thumb = history::asset_path(&engine.root, &id, true).ok_or("Capture preview unavailable")?;
+        let png_bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let (tx, rx) = std::sync::mpsc::channel();
         app.run_on_main_thread(move || {
+            // Use the operating system's temporary directory for the drag-only copy.
+            let path = match clipora_platform::drag::prepare_drag_file(&std::env::temp_dir(), &png_bytes) {
+                Ok(path) => path,
+                Err(error) => { let _ = tx.send(Err(error.to_string())); return; }
+            };
             let finished = tx.clone();
-            if let Err(error) = drag::start_drag(&webview, drag::DragItem::Files(vec![path]), drag::Image::File(thumb),
-                move |result, _| { let _ = finished.send(match result {
-                    drag::DragResult::Dropped => Ok(()),
-                    drag::DragResult::Cancel => Err("Drag cancelled".into()),
-                }); }, drag::Options::default()) {
+            let finished_path = path.clone();
+            if let Err(error) = drag::start_drag(&webview, drag::DragItem::Files(vec![path.clone()]), drag::Image::File(thumb),
+                move |result, _| {
+                    clipora_platform::drag::delete_drag_file(&finished_path);
+                    let _ = finished.send(match result {
+                        drag::DragResult::Dropped => Ok(()),
+                        drag::DragResult::Cancel => Err("Drag cancelled".into()),
+                    });
+                }, drag::Options::default()) {
+                clipora_platform::drag::delete_drag_file(&path);
                 let _ = tx.send(Err(error.to_string()));
             }
         }).map_err(|e| e.to_string())?;
