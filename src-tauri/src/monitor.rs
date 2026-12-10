@@ -18,18 +18,30 @@ impl Monitor {
         *inner = Some(ClipboardMonitor::start(move |event| {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
+                eprintln!("Clipora: clipboard update received, frame {}x{}", event.frame.bounds.width, event.frame.bounds.height);
                 let result = (|| -> AppResult<()> {
-                    if event.flags.should_exclude() { return Ok(()); }
+                    if event.flags.should_exclude() {
+                        eprintln!("Clipora: clipboard event excluded by privacy flag");
+                        return Ok(());
+                    }
                     let engine = app.state::<Engine>();
                     let settings = engine.settings.lock().map_err(|e| e.to_string())?;
-                    if !crate::settings::should_start_monitor(&settings) { return Ok(()); }
+                    if !crate::settings::should_start_monitor(&settings) {
+                        eprintln!("Clipora: monitor not consented or paused, ignoring external image");
+                        return Ok(());
+                    }
                     let hash = clipora_core::content_hash(&event.frame);
                     let decision = decide_external(&mut *engine.policy.lock().map_err(|e| e.to_string())?, hash, event.sequence);
+                    eprintln!("Clipora: ingest decision for external image: {:?}", decision);
                     if decision != IngestDecision::Process { return Ok(()); }
+                    let frame_w = event.frame.bounds.width;
+                    let frame_h = event.frame.bounds.height;
                     let outcome = history::ingest(&engine.root, Origin::External, event.frame, false, event.source.map(|s| s.exe_name))?;
                     let _ = app.emit_to("main", "capture-ingested", ());
                     let _ = app.emit_to("main", "capture-saved", ());
                     crate::shelf::notify_shelf(&app, &outcome);
+                    let _ = app.state::<Engine>().last_event.lock().map(|mut le| *le = Some(format!("external image {}x{}", frame_w, frame_h)));
+                    crate::log_diagnostic(&app, format!("external image {}x{} ingested", frame_w, frame_h));
                     Ok(())
                 })();
                 if let Err(error) = result { eprintln!("Clipora: {error}"); }

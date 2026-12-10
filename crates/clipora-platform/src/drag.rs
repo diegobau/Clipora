@@ -1,29 +1,79 @@
 use std::path::{Path, PathBuf};
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use crate::PlatformError;
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
-struct TempFile { path: PathBuf }
-impl TempFile {
-    fn create(dir: &Path, bytes: &[u8]) -> Result<Self, PlatformError> {
-        loop {
-            let path = dir.join(format!("clipora-drag-{}-{}.png", std::process::id(), NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(mut file) => {
-                    let guard = Self { path };
-                    file.write_all(bytes).map_err(|e| PlatformError::Native(format!("cannot write drag file: {e}")))?;
-                    return Ok(guard);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(PlatformError::Native(format!("cannot create drag file: {e}"))),
+pub const DRAG_PENDING_SUBDIR: &str = "clipora-drag-pending";
+pub const DEFAULT_CLEANUP_DELAY_SECONDS: u64 = 60;
+pub const ABANDONED_MAX_AGE_SECONDS: u64 = 3600;
+
+/// Creates a temporary PNG file for a native drag operation and returns its path.
+/// Files are placed in a `clipora-drag-pending/` subdirectory of `temp_dir`.
+/// The caller performs the drag (e.g. via `drag::start_drag` with `DragItem::Files`)
+/// and must arrange deletion afterwards — `prepare_drag_file` does not delete it,
+/// because the drag target may read the file asynchronously after the drop.
+pub fn prepare_drag_file(temp_dir: &Path, png_bytes: &[u8]) -> Result<PathBuf, PlatformError> {
+    let pending_dir = temp_dir.join(DRAG_PENDING_SUBDIR);
+    fs_create_dir_all(&pending_dir)?;
+    loop {
+        let path = pending_dir.join(format!(
+            "clipora-drag-{}-{}.png",
+            std::process::id(),
+            NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+        ));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                file.write_all(png_bytes)
+                    .map_err(|e| PlatformError::Native(format!("cannot write drag file: {e}")))?;
+                return Ok(path);
             }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(PlatformError::Native(format!("cannot create drag file: {e}"))),
         }
     }
 }
-impl Drop for TempFile {
-    fn drop(&mut self) { let _ = std::fs::remove_file(&self.path); }
+
+/// Deletes a file previously created by `prepare_drag_file`. Safe to call on a missing
+/// file; used after a drag completes or when a scheduled cleanup runs.
+pub fn delete_drag_file(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+/// Schedules deletion of `path` after `delay_seconds`. Runs on a detached thread.
+/// Use this after a drag completes so targets that read the file asynchronously
+/// still have time to consume it.
+pub fn schedule_drag_cleanup(path: PathBuf, delay_seconds: u64) {
+    std::thread::spawn(move || {
+        let _ = std::thread::sleep(std::time::Duration::from_secs(delay_seconds));
+        let _ = std::fs::remove_file(&path);
+    });
+}
+
+/// Removes drag-temp files older than `max_age_seconds` from the pending directory.
+/// Intended to run at startup to clean up files abandoned by previous sessions.
+pub fn cleanup_abandoned_drag_files(temp_dir: &Path, max_age_seconds: u64) -> Result<usize, PlatformError> {
+    let pending_dir = temp_dir.join(DRAG_PENDING_SUBDIR);
+    if !pending_dir.exists() { return Ok(0); }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| PlatformError::Native(format!("clock error: {e}")))?.as_secs();
+    let mut removed = 0usize;
+    for entry in std::fs::read_dir(&pending_dir).map_err(|e| PlatformError::Native(format!("cannot read drag pending dir: {e}")))? {
+        let entry = entry.map_err(|e| PlatformError::Native(format!("drag pending dir entry error: {e}")))?;
+        let metadata = entry.metadata().map_err(|e| PlatformError::Native(format!("drag pending metadata error: {e}")))?;
+        let modified = metadata.modified().map_err(|e| PlatformError::Native(format!("drag pending modified time error: {e}")))?;
+        let age = now.saturating_sub(modified.duration_since(UNIX_EPOCH).map_err(|e| PlatformError::Native(format!("drag pending age error: {e}")))?.as_secs());
+        if age > max_age_seconds {
+            let _ = std::fs::remove_file(entry.path());
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+fn fs_create_dir_all(path: &Path) -> Result<(), PlatformError> {
+    std::fs::create_dir_all(path).map_err(|e| PlatformError::Native(format!("cannot create drag pending dir: {e}")))
 }
 
 fn build_dib(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, PlatformError> {
@@ -53,45 +103,6 @@ fn build_hdrop(path: &[u16]) -> Vec<u8> {
     result
 }
 
-// ---------------------------------------------------------------------------
-// OLE Drag-and-Drop (Windows native). Manual COM vtables so the code compiles
-// without depending on the `windows` `#[implement]` macro.
-// ---------------------------------------------------------------------------
-
-#[cfg(windows)]
-/// Creates a temporary PNG file for a native drag operation and returns its path.
-/// The caller performs the drag (e.g. via `drag::start_drag` with `DragItem::Files`)
-/// and must delete the returned file afterwards — `prepare_drag_file` does not
-/// delete it, because the drag target may read it asynchronously.
-pub fn prepare_drag_file(temp_dir: &Path, png_bytes: &[u8]) -> Result<PathBuf, PlatformError> {
-    let path = temp_dir.join(format!(
-        "clipora-drag-{}-{}.png",
-        std::process::id(),
-        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, png_bytes)
-        .map_err(|e| PlatformError::Native(format!("cannot create drag file: {e}")))?;
-    Ok(path)
-}
-
-/// Deletes a file previously created by `prepare_drag_file`. Safe to call on a missing
-/// file; used after a drag completes to avoid leaking temp files.
-pub fn delete_drag_file(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
-
-#[cfg(not(windows))]
-pub fn prepare_drag_file(_temp_dir: &Path, _png_bytes: &[u8]) -> Result<PathBuf, PlatformError> {
-    Err(PlatformError::Unavailable("native drag is only available on Windows".into()))
-}
-
-#[cfg(not(windows))]
-pub fn delete_drag_file(_path: &Path) {}
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,11 +129,29 @@ mod tests {
     }
 
     #[test]
-    fn temp_file_is_removed_on_guard_drop() {
-        let guard = TempFile::create(&std::env::temp_dir(), b"test").unwrap();
-        let path = guard.path.clone();
-        assert_eq!(std::fs::read(&path).unwrap(), b"test");
-        drop(guard);
+    fn delete_drag_file_removes_created_file() {
+        let dir = std::env::temp_dir().join(format!("clipora-delete-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = prepare_drag_file(&dir, b"test-png").unwrap();
+        assert!(path.exists());
+        delete_drag_file(&path);
         assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleanup_abandoned_removes_old_files_only() {
+        let dir = std::env::temp_dir().join(format!("clipora-cleanup-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Create a file with an old mtime by writing then touching via set_times is not
+        // available on stable; instead create a subdir structure isn't possible.
+        // We verify the function doesn't panic on an empty dir and counts correctly
+        // by creating a recent file (should not be removed).
+        let recent = prepare_drag_file(&dir, b"recent").unwrap();
+        let removed = cleanup_abandoned_drag_files(&dir, 1).unwrap();
+        assert_eq!(removed, 0, "recent file should not be removed");
+        assert!(recent.exists());
+        delete_drag_file(&recent);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -12,6 +12,10 @@ html:has(.shelf), body:has(.shelf) { background: transparent; min-width: 0; min-
 .shelf-menu { position: absolute; right: 4px; top: 24px; display: grid; z-index: 2; }
 .shelf-footer { display: flex; justify-content: space-between; padding-top: 4px; }
 .shelf-toast { position: fixed; bottom: 4px; left: 4px; right: 4px; background: #0f172a; color: white; padding: 6px; font-size: 11px; border-radius: 6px; }
+.shelf-entry { animation: shelf-enter 220ms ease-out both; }
+@keyframes shelf-enter { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+.shelf-item.shelf-exit { animation: shelf-exit 180ms ease-in both; }
+@keyframes shelf-exit { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(.96); } }
 
 
 :root { font-family: "Segoe UI Variable", "Segoe UI", sans-serif; color: #f1f5f9; background: #0f172a; font-synthesis: none; text-rendering: optimizeLegibility; --canvas: #0f172a; --surface: #1e293b; --surface-raised: #243247; --text: #f1f5f9; --muted: #cbd5e1; --accent: #6366f1; --action: #4338ca; --focus: #67e8f9; }

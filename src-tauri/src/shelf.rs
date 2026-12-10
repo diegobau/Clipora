@@ -76,13 +76,18 @@ fn refresh(app: &tauri::AppHandle) -> crate::history::AppResult<()> {
     use tauri::{Emitter, Manager};
     let engine = app.state::<crate::Engine>();
     let state = snapshot(&engine.shelf.lock().map_err(|e| e.to_string())?);
+    eprintln!("Clipora: shelf refresh, total={}, visible={}", state.total, state.visible_items.len());
     if state.total == 0 {
+        eprintln!("Clipora: shelf empty, destroying window if present");
         if let Some(window) = app.get_webview_window("shelf") { window.destroy().map_err(|e| e.to_string())?; }
         return Ok(());
     }
     let window = if let Some(window) = app.get_webview_window("shelf") { window } else {
+        eprintln!("Clipora: creating new shelf window");
         let monitor = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
             .or_else(|| app.primary_monitor().ok().flatten()).ok_or("No monitor available")?;
+        let area = monitor.work_area();
+        eprintln!("Clipora: shelf monitor area=({},{},{},{}), scale={}", area.position.x, area.position.y, area.size.width, area.size.height, monitor.scale_factor());
         let window = crate::window(app, "shelf", "index.html?view=shelf")
             .decorations(false).transparent(true).shadow(false).resizable(false).skip_taskbar(true)
             .always_on_top(true).focused(false).visible(false).inner_size(240.0, 160.0)
@@ -95,12 +100,18 @@ fn refresh(app: &tauri::AppHandle) -> crate::history::AppResult<()> {
             rx.recv().map_err(|e| e.to_string())?
         };
         if let Err(error) = show() {
+            eprintln!("Clipora: failed to show shelf window: {error}");
             let _ = window.destroy();
             return Err(error);
         }
+        eprintln!("Clipora: shelf window created and shown without activation");
         window
     };
-    window.emit("shelf-changed", state).map_err(|e| e.to_string())
+    window.emit("shelf-changed", state).map_err(|e| {
+        eprintln!("Clipora: failed to emit shelf-changed: {e}");
+        e.to_string()
+    })?;
+    Ok(())
 }
 
 fn dispatch(app: &tauri::AppHandle, f: impl FnOnce(&tauri::AppHandle) -> crate::history::AppResult<()> + Send + 'static) -> crate::history::AppResult<()> {

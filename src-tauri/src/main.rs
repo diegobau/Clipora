@@ -6,7 +6,7 @@ mod settings;
 mod monitor;
 
 use clipora_core::{Frame, Rect};
-use history::{AppResult, Capture};
+use history::{AppResult, Capture, Ingested};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::{Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, http::Response, menu::{Menu, MenuItem}, tray::TrayIconBuilder};
@@ -24,11 +24,32 @@ struct Engine {
     shelf: Mutex<Vec<shelf::Item>>,
     shelf_tasks: std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>,
     restore_main: AtomicBool,
+    diagnostic_logs: Mutex<Vec<String>>,
+    last_event: Mutex<Option<String>>,
+    last_error: Mutex<Option<String>>,
 }
 
 fn say(app: &AppHandle, error: impl std::fmt::Display) {
     eprintln!("Clipora: {error}");
     let _ = app.emit_to("main", "capture-error", error.to_string());
+    if let Some(engine) = app.try_state::<Engine>() {
+        let _ = engine.last_error.lock().map(|mut le| *le = Some(error.to_string()));
+        let _ = engine.diagnostic_logs.lock().map(|mut logs| {
+            logs.push(format!("[ERROR] {error}"));
+            logs.truncate(200);
+        });
+    }
+}
+
+pub fn log_diagnostic(app: &AppHandle, message: impl Into<String>) {
+    let message = message.into();
+    eprintln!("Clipora: {message}");
+    if let Some(engine) = app.try_state::<Engine>() {
+        let _ = engine.diagnostic_logs.lock().map(|mut logs| {
+            logs.push(format!("[INFO] {message}"));
+            logs.truncate(200);
+        });
+    }
 }
 
 fn from(window: &WebviewWindow, label: &str) -> AppResult<()> {
@@ -183,14 +204,20 @@ async fn finish_selection(app: AppHandle, webview: WebviewWindow, selection: Off
         let hash = clipora_core::content_hash(&image);
         worker_app.state::<Engine>().policy.lock().map_err(|e| e.to_string())?.register_self_write(hash);
         let copied = clipora_platform::copy_image(&image).is_ok();
-        history::save(&root, image, copied).map_err(|error| {
+        history::ingest(&root, clipora_core::Origin::Own, image, copied, None).map_err(|error| {
             if copied { format!("Copied, but could not save capture: {error}") } else { format!("Could not copy or save capture: {error}") }
         })
     }).await.map_err(|e| e.to_string()).and_then(|result| result);
     release_selector(&app);
-    let capture = saved.inspect_err(|e| say(&app, e))?;
+    let outcome = saved.inspect_err(|e| say(&app, e))?;
+    let capture = match outcome { Ingested::Created(c) => c, Ingested::Reused(c) => c };
+    let capture_id = capture.id.clone();
+    let capture_w = capture.width;
+    let capture_h = capture.height;
     let _ = app.emit_to("main", "capture-saved", ());
-    shelf::notify_shelf(&app, &history::Ingested::Created(capture));
+    shelf::notify_shelf(&app, &Ingested::Created(capture));
+    let _ = engine.last_event.lock().map(|mut le| *le = Some(format!("own capture {} ({}x{})", capture_id, capture_w, capture_h)));
+    log_diagnostic(&app, format!("own capture {} ({}x{}) added to shelf", capture_id, capture_w, capture_h));
     Ok(())
 }
 
@@ -253,7 +280,10 @@ async fn drag_capture(app: AppHandle, webview: WebviewWindow, id: String) -> App
         let (tx, rx) = std::sync::mpsc::channel();
         app.run_on_main_thread(move || {
             // Use the operating system's temporary directory for the drag-only copy.
-            let path = match clipora_platform::drag::prepare_drag_file(&std::env::temp_dir(), &png_bytes) {
+            // The file is kept after the drop so targets that read it asynchronously
+            // can still consume it; a scheduled cleanup removes it after 60 seconds.
+            let temp_dir = std::env::temp_dir();
+            let path = match clipora_platform::drag::prepare_drag_file(&temp_dir, &png_bytes) {
                 Ok(path) => path,
                 Err(error) => { let _ = tx.send(Err(error.to_string())); return; }
             };
@@ -261,7 +291,8 @@ async fn drag_capture(app: AppHandle, webview: WebviewWindow, id: String) -> App
             let finished_path = path.clone();
             if let Err(error) = drag::start_drag(&webview, drag::DragItem::Files(vec![path.clone()]), drag::Image::File(thumb),
                 move |result, _| {
-                    clipora_platform::drag::delete_drag_file(&finished_path);
+                    // Deferred cleanup: give external apps time to read the PNG after drop.
+                    clipora_platform::drag::schedule_drag_cleanup(finished_path.clone(), clipora_platform::drag::DEFAULT_CLEANUP_DELAY_SECONDS);
                     let _ = finished.send(match result {
                         drag::DragResult::Dropped => Ok(()),
                         drag::DragResult::Cancel => Err("Drag cancelled".into()),
@@ -300,11 +331,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let override_dir = std::env::var_os("CLIPORA_DATA_DIR");
     let default = if override_dir.as_ref().is_some_and(|value| !value.is_empty()) { PathBuf::new() } else { app.path().app_local_data_dir()?.join("captures") };
     let root = data_root(default, override_dir);
+    // Clean up drag temp files abandoned by previous sessions (older than 1 hour).
+    if let Err(e) = clipora_platform::drag::cleanup_abandoned_drag_files(&root, clipora_platform::drag::ABANDONED_MAX_AGE_SECONDS) {
+        eprintln!("Clipora: could not clean up abandoned drag files: {e}");
+    }
     let settings = settings::load(&root);
     let start_monitor = settings::should_start_monitor(&settings);
     let (shelf_tasks, tasks) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
     std::thread::spawn(move || { for task in tasks { task(); } });
-    app.manage(Engine { root: root.clone(), shelf_tasks, settings: Mutex::new(settings), policy: Mutex::new(clipora_core::IngestPolicy::new(clipora_core::SystemClock::default(), Duration::from_secs(3), Duration::from_millis(750), 64)), monitor: monitor::Monitor::new(), busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), shelf: Mutex::new(Vec::new()), restore_main: AtomicBool::new(false) });
+    app.manage(Engine { root: root.clone(), shelf_tasks, settings: Mutex::new(settings), policy: Mutex::new(clipora_core::IngestPolicy::new(clipora_core::SystemClock::default(), Duration::from_secs(3), Duration::from_millis(750), 64)), monitor: monitor::Monitor::new(), busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), shelf: Mutex::new(Vec::new()), restore_main: AtomicBool::new(false), diagnostic_logs: Mutex::new(Vec::new()), last_event: Mutex::new(None), last_error: Mutex::new(None) });
     let settings = settings::load(&root);
     let monitor_paused = settings.monitor_paused;
     let autostart_enabled = clipora_platform::autostart::is_autostart_enabled().unwrap_or(false);
@@ -385,6 +420,64 @@ fn set_autostart(_app: AppHandle, _webview: WebviewWindow, enabled: bool) -> App
     clipora_platform::autostart::set_autostart(enabled).map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiagnosticInfo {
+    version: String,
+    commit: String,
+    monitor_running: bool,
+    monitor_consent: Option<bool>,
+    monitor_paused: bool,
+    last_event: Option<String>,
+    last_error: Option<String>,
+    diagnostic_logs: Vec<String>,
+    shelf_items: usize,
+    shelf_visible: usize,
+}
+
+#[tauri::command]
+fn get_diagnostics(app: AppHandle, _webview: WebviewWindow) -> AppResult<DiagnosticInfo> {
+    let engine = app.state::<Engine>();
+    let settings = engine.settings.lock().map_err(|e| e.to_string())?;
+    let shelf = engine.shelf.lock().map_err(|e| e.to_string())?;
+    Ok(DiagnosticInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        commit: option_env!("GIT_COMMIT_HASH").unwrap_or("unknown").to_string(),
+        monitor_running: engine.monitor.is_running()?,
+        monitor_consent: settings.monitor_consent,
+        monitor_paused: settings.monitor_paused,
+        last_event: engine.last_event.lock().map_err(|e| e.to_string())?.clone(),
+        last_error: engine.last_error.lock().map_err(|e| e.to_string())?.clone(),
+        diagnostic_logs: engine.diagnostic_logs.lock().map_err(|e| e.to_string())?.clone(),
+        shelf_items: shelf.len(),
+        shelf_visible: shelf.iter().filter(|i| i.pinned).chain(shelf.iter().filter(|i| !i.pinned)).take(3).count(),
+    })
+}
+
+#[tauri::command]
+fn show_test_thumbnail(app: AppHandle, _webview: WebviewWindow) -> AppResult<()> {
+    log_diagnostic(&app, "show_test_thumbnail requested");
+    let root = app.state::<Engine>().root.clone();
+    // Use the latest capture if available, otherwise create a diagnostic 1x1 red PNG.
+    let capture = history::list(&root).map_err(|e| e.to_string())?.into_iter().next();
+    if let Some(capture) = capture {
+        log_diagnostic(&app, format!("test thumbnail using existing capture {}", capture.id));
+        crate::shelf::notify_shelf(&app, &history::Ingested::Created(capture));
+        return Ok(());
+    }
+    // Create a diagnostic frame.
+    let frame = clipora_core::Frame {
+        bounds: clipora_core::Rect { x: 0, y: 0, width: 64, height: 48 },
+        rgba: std::iter::repeat(255).take(64 * 48 * 4).collect(),
+    };
+    let copied = clipora_platform::copy_image(&frame).is_ok();
+    let result = history::ingest(&root, clipora_core::Origin::Own, frame, copied, None)?;
+    let capture_id = match &result { Ingested::Created(c) | Ingested::Reused(c) => c.id.clone() };
+    log_diagnostic(&app, format!("test thumbnail created as capture {}", capture_id));
+    crate::shelf::notify_shelf(&app, &result);
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, event| {
@@ -412,7 +505,7 @@ fn main() {
             list_captures, preview_capture, dismiss_preview, drag_capture, hotkey_error,
             get_monitor_state, set_monitor_consent, set_monitor_paused,
             shelf::shelf_state, shelf::shelf_close, shelf::shelf_close_all, shelf::shelf_toggle_pin, shelf::shelf_resize,
-            delete_capture, get_autostart, set_autostart])
+            delete_capture, get_autostart, set_autostart, get_diagnostics, show_test_thumbnail])
         .build(tauri::generate_context!()).expect("Could not start Clipora")
         .run(|app, event| {
             match event {
