@@ -1,4 +1,6 @@
 pub mod dib;
+pub mod clipboard;
+pub use clipboard::{ClipboardImageEvent, ClipboardMonitor, PrivacyFlags, SourceApp};
 
 use std::error::Error;
 use std::fmt;
