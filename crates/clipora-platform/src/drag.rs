@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::io::Write;
-use std::sync::atomic::{AtomicU64, AtomicU32, Ordering};
-use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
 use crate::PlatformError;
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);

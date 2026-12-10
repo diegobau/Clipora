@@ -304,16 +304,45 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let start_monitor = settings::should_start_monitor(&settings);
     let (shelf_tasks, tasks) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
     std::thread::spawn(move || { for task in tasks { task(); } });
-    app.manage(Engine { root, shelf_tasks, settings: Mutex::new(settings), policy: Mutex::new(clipora_core::IngestPolicy::new(clipora_core::SystemClock::default(), Duration::from_secs(3), Duration::from_millis(750), 64)), monitor: monitor::Monitor::new(), busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), shelf: Mutex::new(Vec::new()), restore_main: AtomicBool::new(false) });
-    let open = MenuItem::with_id(app, "open", "Open history", true, None::<&str>)?;
-    let capture = MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Clipora", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &capture, &quit])?;
+    app.manage(Engine { root: root.clone(), shelf_tasks, settings: Mutex::new(settings), policy: Mutex::new(clipora_core::IngestPolicy::new(clipora_core::SystemClock::default(), Duration::from_secs(3), Duration::from_millis(750), 64)), monitor: monitor::Monitor::new(), busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), shelf: Mutex::new(Vec::new()), restore_main: AtomicBool::new(false) });
+    let settings = settings::load(&root);
+    let monitor_paused = settings.monitor_paused;
+    let autostart_enabled = clipora_platform::autostart::is_autostart_enabled().unwrap_or(false);
+    let pause_label = if monitor_paused { "Reanudar monitorización" } else { "Pausar monitorización" };
+    let autostart_label = if autostart_enabled { "Iniciar con el sistema" } else { "Iniciar con el sistema" };
+    let open = MenuItem::with_id(app, "open", "Abrir Clipora", true, None::<&str>)?;
+    let capture = MenuItem::with_id(app, "capture", "Realizar captura", true, None::<&str>)?;
+    let recent = MenuItem::with_id(app, "recent", "Mostrar capturas recientes", true, None::<&str>)?;
+    let clipboard = MenuItem::with_id(app, "clipboard", "Abrir portapapeles", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause", pause_label, true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", "Configuración", true, None::<&str>)?;
+    let autostart = MenuItem::with_id(app, "autostart", autostart_label, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Salir completamente", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &capture, &recent, &clipboard, &pause, &settings_item, &autostart, &quit])?;
     TrayIconBuilder::new().icon(app.default_window_icon().ok_or("Missing Clipora icon")?.clone())
         .menu(&menu).tooltip("Clipora").show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => if let Err(e) = show_main(app) { say(app, e); },
             "capture" => capture_in_background(app),
+            "recent" => if let Err(e) = show_main(app) { say(app, e); },
+            "clipboard" => if let Err(e) = show_main(app) { say(app, e); },
+            "pause" => {
+                let engine = app.state::<Engine>();
+                let next_paused = !engine.settings.lock().unwrap().monitor_paused;
+                {
+                    let mut s = engine.settings.lock().unwrap();
+                    s.monitor_paused = next_paused;
+                    let should_start = s.monitor_consent == Some(true) && !next_paused;
+                    let _ = settings::save(&engine.root, &s);
+                    drop(s);
+                    if should_start { let _ = engine.monitor.start(app); } else { engine.monitor.stop(); }
+                }
+            }
+            "settings" => if let Err(e) = show_main(app) { say(app, e); },
+            "autostart" => {
+                let enabled = !clipora_platform::autostart::is_autostart_enabled().unwrap_or(false);
+                if let Err(e) = clipora_platform::autostart::set_autostart(enabled) { say(app, e); }
+            }
             "quit" => app.exit(0),
             _ => (),
         }).build(app)?;
@@ -346,6 +375,16 @@ fn delete_capture(app: AppHandle, webview: WebviewWindow, id: String) -> AppResu
     history::delete(&root, &id).map_err(|e| format!("Could not delete capture {id}: {e}"))
 }
 
+#[tauri::command]
+fn get_autostart(_app: AppHandle, _webview: WebviewWindow) -> AppResult<bool> {
+    clipora_platform::autostart::is_autostart_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_autostart(_app: AppHandle, _webview: WebviewWindow, enabled: bool) -> AppResult<()> {
+    clipora_platform::autostart::set_autostart(enabled).map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, event| {
@@ -373,7 +412,7 @@ fn main() {
             list_captures, preview_capture, dismiss_preview, drag_capture, hotkey_error,
             get_monitor_state, set_monitor_consent, set_monitor_paused,
             shelf::shelf_state, shelf::shelf_close, shelf::shelf_close_all, shelf::shelf_toggle_pin, shelf::shelf_resize,
-            delete_capture])
+            delete_capture, get_autostart, set_autostart])
         .build(tauri::generate_context!()).expect("Could not start Clipora")
         .run(|app, event| {
             match event {

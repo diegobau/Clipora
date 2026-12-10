@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod drag;
 pub mod dib;
 pub mod clipboard;
