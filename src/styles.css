@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+html:has(.shelf), body:has(.shelf) { background: transparent; min-width: 0; min-height: 0; }
+.shelf { padding: 5px 10px; height: 100vh; overflow: hidden; background: transparent; }
+.shelf-list { max-height: calc(100vh - 35px); overflow-y: auto; display: grid; gap: 4px; }
+.shelf-item { position: relative; width: 240px; height: 155px; border-radius: 12px; background: #1e293b; box-shadow: 0 3px 12px #0007; transition: opacity 180ms, transform 180ms; }
+.shelf-item img { width: 100%; height: 100%; object-fit: contain; border-radius: 12px; touch-action: none; cursor: grab; }
+.shelf-exit { opacity: 0; transform: translateY(8px) scale(.96); }
+.shelf-actions { display: none; position: absolute; top: 4px; right: 4px; gap: 2px; }
+.shelf-item:hover .shelf-actions, .shelf-item:focus-within .shelf-actions { display: flex; }
+.shelf button { border: 0; border-radius: 5px; background: #0f172ae8; color: white; font-size: 10px; padding: 4px; cursor: pointer; }
+.shelf-menu { position: absolute; right: 4px; top: 24px; display: grid; z-index: 2; }
+.shelf-footer { display: flex; justify-content: space-between; padding-top: 4px; }
+.shelf-toast { position: fixed; bottom: 4px; left: 4px; right: 4px; background: #0f172a; color: white; padding: 6px; font-size: 11px; border-radius: 6px; }
+
+
 :root { font-family: "Segoe UI Variable", "Segoe UI", sans-serif; color: #f1f5f9; background: #0f172a; font-synthesis: none; text-rendering: optimizeLegibility; --canvas: #0f172a; --surface: #1e293b; --surface-raised: #243247; --text: #f1f5f9; --muted: #cbd5e1; --accent: #6366f1; --action: #4338ca; --focus: #67e8f9; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--canvas); color: var(--text); }

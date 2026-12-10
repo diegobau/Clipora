@@ -8,17 +8,18 @@ import { usePreferences } from '../state';
 import { selectionFromDrag, type Point } from '../selection';
 import { Button } from './Button';
 import { MonitorPanel } from './MonitorPanel';
+import { Shelf } from './Shelf';
 
 type Capture = { id: string; width: number; height: number; createdAt: number; copied: boolean };
-type View = 'main' | 'selector' | 'preview';
+type View = 'main' | 'selector' | 'preview' | 'shelf';
 const unavailable = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 async function currentView(): Promise<View> {
   const query = new URLSearchParams(location.search).get('view');
-  if (query === 'selector' || query === 'preview') return query;
+  if (query === 'selector' || query === 'preview' || query === 'shelf') return query;
   try {
     const label = getCurrentWindow().label;
-    if (label === 'selector' || label === 'preview') return label;
+    if (label === 'selector' || label === 'preview' || label === 'shelf') return label;
   } catch { /* Browser preview falls back to the primary view. */ }
   return 'main';
 }
@@ -26,7 +27,7 @@ async function currentView(): Promise<View> {
 export default function App() {
   const [view, setView] = useState<View>(() => {
     const query = new URLSearchParams(location.search).get('view');
-    return query === 'selector' || query === 'preview' ? query : 'main';
+    return query === 'selector' || query === 'preview' || query === 'shelf' ? query : 'main';
   });
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [featured, setFeatured] = useState<Capture | null>(null);
@@ -129,6 +130,7 @@ export default function App() {
   </main>;
 
   if (view === 'preview') return <Preview onError={setError} />;
+  if (view === 'shelf') return <Shelf />;
 
   return <main className="app-shell" data-theme={appearance}>
     <header className="topbar"><a className="brand" href="#history" aria-label="Clipora home"><span className="brand-mark" aria-hidden="true" />Clipora</a><div className="top-actions"><Button aria-label={`Switch to ${appearance === 'dark' ? 'light' : 'dark'} appearance`} onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}>{appearance === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button><Button aria-label="Start a capture" variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capture</Button></div></header>

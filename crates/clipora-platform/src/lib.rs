@@ -1,3 +1,4 @@
+pub mod drag;
 pub mod dib;
 pub mod clipboard;
 pub use clipboard::{ClipboardImageEvent, ClipboardMonitor, PrivacyFlags, SourceApp};
