@@ -1,11 +1,11 @@
 # Clipora roadmap
 
-**Current focus: functional Windows proof of concept.** No functional macOS/Linux adapters yet. Preserve the original audit as evidence; the stack decision is settled, implementation choices remain evidence-driven.
+**Current focus: Tenderero-style resident productivity experience (Windows).** The Windows proof of concept (Phase 1) is complete and preserved on `feat/clipora-windows-poc`; this branch (`feat/clipora-tenderero`) adds clipboard monitoring, unified ingest, floating shelf, native drag and consent-gated settings. No functional macOS/Linux adapters yet. Preserve the original audit as evidence; implementation choices remain evidence-driven.
 
 | Phase | Deliverable | Exit evidence |
 | --- | --- | --- |
-| 1 — Windows capture engine | Resident tray, shortcut, region, clipboard copy, local save, floating preview and native drag, basic React history. Expand to window and full-screen modes after PoC. | Runnable build, offline use, screenshot fidelity on representative layouts, real external drag/copy, history persists and hotkeys work with main UI closed. |
-| 2 — Intelligent clipboard | Opt-in persistent text, images and code; search, favorites, exclusion, pause, retention and safe deletion. | No automatic external transmission; honors Windows opt-out markers and documents imperfect source/sensitive-data detection. |
+| 1 — Windows capture engine (complete) | Resident tray, shortcut, region, clipboard copy, local save, floating preview and native drag, basic React history. | Runnable build, offline use, screenshot fidelity, history persists and hotkeys work with main UI closed. Commits `79d8b5c`. |
+| 2 — Tenderero resident experience (in progress) | Global clipboard monitor with event-driven AddClipboardFormatListener, unified 11-step ingest pipeline with hash deduplication, floating capture shelf (borderless, transparent, no taskbar/Alt+Tab, no focus steal, per-monitor DPI), native OLE drag with temp-file lifecycle, multi-capture shelf stack, informed-consent settings, Spanish tray menu and optional autostart. | Runnable build; monitor starts only with consent; live smoke: one clipboard image = exactly one history row, re-copy = no new row; drag creates a temp PNG and removes it after drop; shelf window does not activate and stays on the cursor's monitor. |
 | 3 — Editor | Crop, arrows, text, shapes, highlight, numbering, pixelation and blur. | Original bytes unchanged, reversible edits, accurate export; blur is not secure redaction. |
 | 4 — Productivity | Local OCR, text extraction, quick actions, decorative backgrounds, shadows, Markdown. | Offline without keys; portable references, explicit actions. |
 | 5 — Windows launch | Installer/portable, docs, CI, tests, dependency and license audit, optimization. | Verified release artifacts, checksums, real screenshots, and separate publication authorization. |
