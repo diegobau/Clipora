@@ -7,6 +7,7 @@ import { ArrowDownToLine, Check, Clock3, Copy, Image as ImageIcon, Moon, MousePo
 import { usePreferences } from '../state';
 import { selectionFromDrag, type Point } from '../selection';
 import { Button } from './Button';
+import { MonitorPanel } from './MonitorPanel';
 
 type Capture = { id: string; width: number; height: number; createdAt: number; copied: boolean };
 type View = 'main' | 'selector' | 'preview';
@@ -53,6 +54,7 @@ export default function App() {
     void invoke<string | null>('hotkey_error').then(setHotkeyError).catch((e) => setHotkeyError(unavailable(e)));
     const registrations = [
       listen('capture-saved', () => { void refresh(); }),
+      listen('capture-ingested', () => { void refresh(); }),
       listen<string>('capture-error', ({ payload }) => setError(payload)),
     ];
     return () => { for (const registration of registrations) void registration.then((stop) => stop(), () => {}); };
@@ -131,6 +133,7 @@ export default function App() {
   return <main className="app-shell" data-theme={appearance}>
     <header className="topbar"><a className="brand" href="#history" aria-label="Clipora home"><span className="brand-mark" aria-hidden="true" />Clipora</a><div className="top-actions"><Button aria-label={`Switch to ${appearance === 'dark' ? 'light' : 'dark'} appearance`} onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}>{appearance === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button><Button aria-label="Start a capture" variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capture</Button></div></header>
     <section className="content" id="history"><div className="page-heading"><div><p className="eyebrow">YOUR LIBRARY</p><h1>Recent captures</h1><p className="subheading">Private, stored on this device.</p></div><span className="count">{captures.length} {captures.length === 1 ? 'item' : 'items'}</span></div>
+      <MonitorPanel onError={setError} />
       {hotkeyError && <div className="error-banner" role="status">{hotkeyError}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
       {!captures.length ? <div className="empty-state"><span className="empty-icon"><ImageIcon size={25} /></span><h2>No captures yet</h2><p>Your saved captures will appear here.</p><Button variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Start a capture</Button></div> : <div className="capture-grid" role="list" aria-label="Capture history">{captures.map((capture) => <article key={capture.id} className={`capture-card ${featured?.id === capture.id ? 'selected' : ''}`} role="listitem" tabIndex={0} onClick={() => setFeatured(capture)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFeatured(capture); } }}><img className="capture-thumb" src={getPreview(capture)} alt={`Capture, ${capture.width} by ${capture.height} pixels`} loading="lazy" /><div className="capture-meta"><div><strong>{capture.width} × {capture.height}</strong><span><Clock3 size={13} /> {time(capture.createdAt)}</span></div>{capture.copied && <span className="copied"><Check size={13} /> Copied</span>}</div></article>)}</div>}
