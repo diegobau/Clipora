@@ -1,6 +1,6 @@
 use clipora_core::Frame;
 use image::{ImageEncoder, codecs::png::PngEncoder};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use std::{fs, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
@@ -15,6 +15,20 @@ pub struct Capture {
     pub height: u32,
     pub created_at: i64,
     pub copied: bool,
+    pub source: String,
+    pub source_app: Option<String>,
+    pub last_seen_at: i64,
+    pub seen_count: i64,
+}
+
+pub enum Ingested { Created(Capture), Reused(Capture) }
+
+fn capture_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Capture> {
+    Ok(Capture {
+        id: row.get::<_, i64>(0)?.to_string(),
+        width: row.get(1)?, height: row.get(2)?, created_at: row.get(3)?, copied: row.get(4)?,
+        source: row.get(5)?, source_app: row.get(6)?, last_seen_at: row.get(7)?, seen_count: row.get(8)?,
+    })
 }
 
 pub fn png(frame: &Frame) -> AppResult<Vec<u8>> {
@@ -62,17 +76,36 @@ pub fn asset_path(root: &Path, id: &str, thumbnail: bool) -> Option<PathBuf> {
 }
 
 pub fn save(root: &Path, frame: Frame, copied: bool) -> AppResult<Capture> {
+    match ingest(root, clipora_core::Origin::Own, frame, copied, None)? {
+        Ingested::Created(capture) | Ingested::Reused(capture) => Ok(capture),
+    }
+}
+
+pub fn ingest(root: &Path, origin: clipora_core::Origin, frame: Frame, copied: bool, source_app: Option<String>) -> AppResult<Ingested> {
+    clipora_core::validate_ingest_frame(&frame, clipora_core::IngestLimits {
+        max_dimension: u32::MAX, max_pixels: u64::MAX / 4, max_bytes: u64::MAX,
+    }).map_err(|e| format!("Invalid capture: {e:?}"))?;
+    let hash = clipora_core::content_hash(&frame);
     let mut db = database(root)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(message)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(message)?.as_millis() as i64;
+    let existing = tx.query_row("SELECT id,width,height,created_at,copied,source,source_app,COALESCE(last_seen_at,created_at),seen_count FROM capture WHERE hash=?1 ORDER BY id LIMIT 1", params![hash.as_slice()], capture_from_row).optional().map_err(message)?;
+    if let Some(mut capture) = existing {
+        tx.execute("UPDATE capture SET last_seen_at=?1, seen_count=seen_count+1 WHERE id=?2", params![now, capture.id]).map_err(message)?;
+        capture.last_seen_at = now;
+        capture.seen_count += 1;
+        tx.commit().map_err(message)?;
+        return Ok(Ingested::Reused(capture));
+    }
     let bytes = png(&frame)?;
     let buffer = image::RgbaImage::from_raw(frame.bounds.width, frame.bounds.height, frame.rgba)
         .ok_or("Invalid capture buffer")?;
     let thumbnail = image::DynamicImage::ImageRgba8(buffer).thumbnail(480, 300);
     let mut thumb = std::io::Cursor::new(Vec::new());
     thumbnail.write_to(&mut thumb, image::ImageFormat::Png).map_err(message)?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(message)?.as_millis() as i64;
-    let tx = db.transaction().map_err(message)?;
-    tx.execute("INSERT INTO capture(width,height,created_at,copied) VALUES (?1,?2,?3,?4)",
-        params![frame.bounds.width, frame.bounds.height, now, copied]).map_err(message)?;
+    let source = match origin { clipora_core::Origin::Own => "clipora", clipora_core::Origin::External => "clipboard" };
+    tx.execute("INSERT INTO capture(width,height,created_at,copied,hash,source,source_app,last_seen_at,seen_count) VALUES (?1,?2,?3,?4,?5,?6,?7,?3,1)",
+        params![frame.bounds.width, frame.bounds.height, now, copied, hash.as_slice(), source, source_app]).map_err(message)?;
     let id = tx.last_insert_rowid().to_string();
     let original = asset_path(root, &id, false).ok_or("Invalid capture ID")?;
     let preview = asset_path(root, &id, true).ok_or("Invalid capture ID")?;
@@ -92,22 +125,79 @@ pub fn save(root: &Path, frame: Frame, copied: bool) -> AppResult<Capture> {
         let _ = fs::remove_file(preview);
         return Err(message(e));
     }
-    Ok(Capture { id, width: frame.bounds.width, height: frame.bounds.height, created_at: now, copied })
+    Ok(Ingested::Created(Capture { id, width: frame.bounds.width, height: frame.bounds.height, created_at: now, copied, source: source.into(), source_app, last_seen_at: now, seen_count: 1 }))
 }
 
 pub fn list(root: &Path) -> AppResult<Vec<Capture>> {
     let db = database(root)?;
-    let mut statement = db.prepare("SELECT id,width,height,created_at,copied FROM capture ORDER BY id DESC LIMIT 200").map_err(message)?;
-    statement.query_map([], |row| Ok(Capture {
-        id: row.get::<_, i64>(0)?.to_string(),
-        width: row.get(1)?, height: row.get(2)?, created_at: row.get(3)?, copied: row.get(4)?,
-    })).map_err(message)?.collect::<Result<_, _>>().map_err(message)
+    let mut statement = db.prepare("SELECT id,width,height,created_at,copied,source,source_app,COALESCE(last_seen_at,created_at),seen_count FROM capture ORDER BY id DESC LIMIT 200").map_err(message)?;
+    statement.query_map([], capture_from_row).map_err(message)?.collect::<Result<_, _>>().map_err(message)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use clipora_core::Rect;
+
+    fn fixture() -> PathBuf {
+        std::env::temp_dir().join(format!("clipora-ingest-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()))
+    }
+
+    fn frame(width: u32, height: u32, rgba: Vec<u8>) -> Frame {
+        Frame { bounds: Rect { x: 0, y: 0, width, height }, rgba }
+    }
+
+    #[test]
+    fn ingest_deduplicates_and_distinguishes_content_and_dimensions() {
+        use clipora_core::Origin;
+        let root = fixture();
+        let first = frame(2, 1, vec![1; 8]);
+        let created = match ingest(&root, Origin::Own, first.clone(), true, None).unwrap() { Ingested::Created(c) => c, _ => panic!("expected created") };
+        let files = fs::read_dir(&root).unwrap().count();
+        let reused = match ingest(&root, Origin::External, first, false, Some("other".into())).unwrap() { Ingested::Reused(c) => c, _ => panic!("expected reused") };
+        assert_eq!(reused.id, created.id);
+        assert_eq!(reused.seen_count, 2);
+        assert_eq!(reused.source, "clipora");
+        assert_eq!(reused.source_app, None);
+        assert!(reused.copied);
+        assert_eq!(list(&root).unwrap().len(), 1);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), files);
+        assert!(matches!(ingest(&root, Origin::Own, frame(2, 1, vec![2; 8]), false, None).unwrap(), Ingested::Created(_)));
+        assert!(matches!(ingest(&root, Origin::Own, frame(1, 2, vec![1; 8]), false, None).unwrap(), Ingested::Created(_)));
+        assert_eq!(list(&root).unwrap().len(), 3);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn external_metadata_and_invalid_frames() {
+        use clipora_core::Origin;
+        let root = fixture();
+        for bad in [frame(0, 1, vec![]), frame(1, 1, vec![0; 3])] {
+            assert!(ingest(&root, Origin::External, bad, false, None).is_err());
+            assert!(!root.exists());
+        }
+        let record = match ingest(&root, Origin::External, frame(1, 1, vec![5; 4]), false, Some("editor".into())).unwrap() { Ingested::Created(c) => c, _ => panic!("expected created") };
+        let listed = list(&root).unwrap().pop().unwrap();
+        assert_eq!(record.source, "clipboard");
+        assert_eq!(listed.source, "clipboard");
+        assert_eq!(listed.source_app.as_deref(), Some("editor"));
+        assert_eq!(listed.last_seen_at, listed.created_at);
+        assert_eq!(listed.seen_count, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_null_hash_is_never_reused() {
+        let root = fixture();
+        let db = database(&root).unwrap();
+        db.execute("INSERT INTO capture(width,height,created_at,copied) VALUES (1,1,123,0)", []).unwrap();
+        drop(db);
+        let old = list(&root).unwrap().pop().unwrap();
+        assert_eq!(old.last_seen_at, 123);
+        assert!(matches!(ingest(&root, clipora_core::Origin::Own, frame(1, 1, vec![0; 4]), false, None).unwrap(), Ingested::Created(_)));
+        assert_eq!(list(&root).unwrap().len(), 2);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn migration_preserves_legacy_rows_and_is_idempotent() {
