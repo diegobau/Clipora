@@ -128,6 +128,20 @@ pub fn ingest(root: &Path, origin: clipora_core::Origin, frame: Frame, copied: b
     Ok(Ingested::Created(Capture { id, width: frame.bounds.width, height: frame.bounds.height, created_at: now, copied, source: source.into(), source_app, last_seen_at: now, seen_count: 1 }))
 }
 
+pub fn delete(root: &Path, id: &str) -> AppResult<()> {
+    let value = id.parse::<i64>().map_err(|_| "Invalid capture ID".to_string())?;
+    if value <= 0 || value.to_string() != id { return Err("Invalid capture ID".into()); }
+    let mut db = database(root)?;
+    let tx = db.transaction().map_err(message)?;
+    tx.execute("DELETE FROM capture WHERE id = ?1", params![value]).map_err(message)?;
+    let rows: i64 = tx.query_row("SELECT changes()", [], |row| row.get(0)).map_err(message)?;
+    if rows == 0 { return Err("Capture not found".into()); }
+    if let Some(original) = asset_path(root, id, false) { let _ = fs::remove_file(&original); }
+    if let Some(preview) = asset_path(root, id, true) { let _ = fs::remove_file(&preview); }
+    tx.commit().map_err(message)?;
+    Ok(())
+}
+
 pub fn list(root: &Path) -> AppResult<Vec<Capture>> {
     let db = database(root)?;
     let mut statement = db.prepare("SELECT id,width,height,created_at,copied,source,source_app,COALESCE(last_seen_at,created_at),seen_count FROM capture ORDER BY id DESC LIMIT 200").map_err(message)?;
@@ -237,5 +251,23 @@ mod tests {
         assert_eq!(image::open(asset_path(&fixture, &record.id, false).unwrap()).unwrap().into_rgba8().into_raw(), rgba);
         assert!(asset_path(&fixture, &record.id, true).unwrap().is_file());
         fs::remove_dir_all(fixture).unwrap();
+    }
+
+    #[test]
+    fn delete_removes_row_and_both_asset_files() {
+        let root = fixture();
+        let record = match ingest(&root, clipora_core::Origin::Own, frame(2, 2, vec![9; 16]), true, None).unwrap() {
+            Ingested::Created(c) => c, _ => panic!("expected created"),
+        };
+        assert!(asset_path(&root, &record.id, false).unwrap().is_file());
+        assert!(asset_path(&root, &record.id, true).unwrap().is_file());
+        delete(&root, &record.id).unwrap();
+        assert!(list(&root).unwrap().is_empty());
+        assert!(!asset_path(&root, &record.id, false).unwrap().is_file());
+        assert!(!asset_path(&root, &record.id, true).unwrap().is_file());
+        assert!(delete(&root, &record.id).is_err());
+        assert!(delete(&root, "../secret").is_err());
+        assert!(delete(&root, "0").is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 }

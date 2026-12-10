@@ -21,6 +21,8 @@ struct Engine {
     busy: AtomicBool,
     selection: Mutex<Option<Selection>>,
     preview: Mutex<Option<Capture>>,
+    shelf: Mutex<Vec<shelf::Item>>,
+    shelf_tasks: std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>,
     restore_main: AtomicBool,
 }
 
@@ -188,16 +190,11 @@ async fn finish_selection(app: AppHandle, webview: WebviewWindow, selection: Off
     release_selector(&app);
     let capture = saved.inspect_err(|e| say(&app, e))?;
     let _ = app.emit_to("main", "capture-saved", ());
-    if let Err(e) = show_preview(&app, capture) { say(&app, e); }
+    shelf::notify_shelf(&app, &history::Ingested::Created(capture));
     Ok(())
 }
 
-fn notify_shelf(app: &AppHandle, outcome: &history::Ingested) {
-    let capture = match outcome { history::Ingested::Created(capture) | history::Ingested::Reused(capture) => capture };
-    // T2: floating shelf replaces this
-    if let Err(error) = show_preview(app, capture.clone()) { eprintln!("Clipora: {error}"); }
-}
-
+#[allow(dead_code)]
 fn show_preview(app: &AppHandle, capture: Capture) -> tauri::Result<()> {
     *app.state::<Engine>().preview.lock().unwrap() = Some(capture);
     let preview = window(app, "preview", "index.html?view=preview").decorations(false)
@@ -277,6 +274,7 @@ fn image_for(app: &AppHandle, label: &str, key: &str) -> Option<Vec<u8>> {
     match label {
         "main" => (),
         "preview" if thumb && engine.preview.lock().ok()?.as_ref()?.id == id => (),
+        "shelf" if shelf::authorized_asset(&engine.shelf.lock().ok()?, key) => (),
         _ => return None,
     }
     std::fs::read(history::asset_path(&engine.root, id, thumb)?).ok()
@@ -293,7 +291,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let root = data_root(default, override_dir);
     let settings = settings::load(&root);
     let start_monitor = settings::should_start_monitor(&settings);
-    app.manage(Engine { root, settings: Mutex::new(settings), policy: Mutex::new(clipora_core::IngestPolicy::new(clipora_core::SystemClock::default(), Duration::from_secs(3), Duration::from_millis(750), 64)), monitor: monitor::Monitor::new(), busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), restore_main: AtomicBool::new(false) });
+    let (shelf_tasks, tasks) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+    std::thread::spawn(move || { for task in tasks { task(); } });
+    app.manage(Engine { root, shelf_tasks, settings: Mutex::new(settings), policy: Mutex::new(clipora_core::IngestPolicy::new(clipora_core::SystemClock::default(), Duration::from_secs(3), Duration::from_millis(750), 64)), monitor: monitor::Monitor::new(), busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), shelf: Mutex::new(Vec::new()), restore_main: AtomicBool::new(false) });
     let open = MenuItem::with_id(app, "open", "Open history", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Clipora", true, None::<&str>)?;
@@ -327,6 +327,14 @@ fn capture_in_background(app: &AppHandle) {
     tauri::async_runtime::spawn(async move { if let Err(e) = begin_capture(app.clone()).await { say(&app, e); } });
 }
 
+#[tauri::command]
+fn delete_capture(app: AppHandle, webview: WebviewWindow, id: String) -> AppResult<()> {
+    crate::from(&webview, "main")?;
+    crate::from(&webview, "shelf")?;
+    let root = app.state::<Engine>().root.clone();
+    history::delete(&root, &id).map_err(|e| format!("Could not delete capture {id}: {e}"))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, event| {
@@ -352,7 +360,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![start_capture, selection_info, finish_selection, cancel_selection,
             list_captures, preview_capture, dismiss_preview, drag_capture, hotkey_error,
-            get_monitor_state, set_monitor_consent, set_monitor_paused])
+            get_monitor_state, set_monitor_consent, set_monitor_paused,
+            shelf::shelf_state, shelf::shelf_close, shelf::shelf_close_all, shelf::shelf_toggle_pin, shelf::shelf_resize,
+            delete_capture])
         .build(tauri::generate_context!()).expect("Could not start Clipora")
         .run(|app, event| {
             match event {

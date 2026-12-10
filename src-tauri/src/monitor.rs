@@ -29,7 +29,7 @@ impl Monitor {
                     let outcome = history::ingest(&engine.root, Origin::External, event.frame, false, event.source.map(|s| s.exe_name))?;
                     let _ = app.emit_to("main", "capture-ingested", ());
                     let _ = app.emit_to("main", "capture-saved", ());
-                    crate::notify_shelf(&app, &outcome);
+                    crate::shelf::notify_shelf(&app, &outcome);
                     Ok(())
                 })();
                 if let Err(error) = result { eprintln!("Clipora: {error}"); }
