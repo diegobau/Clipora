@@ -36,6 +36,7 @@ export default function App() {
   const [snapshotSize, setSnapshotSize] = useState({ width: 0, height: 0 });
   const sizeRef = useRef(snapshotSize);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<{ id: string; message: string } | null>(null);
   const [drag, setDrag] = useState<{ start: Point; end: Point } | null>(null);
   const [keyboardSelection, setKeyboardSelection] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const startRef = useRef<Point | null>(null);
@@ -44,8 +45,8 @@ export default function App() {
   const { appearance, setAppearance } = usePreferences();
 
   const refresh = useCallback(async () => {
-    try { setCaptures(await invoke<Capture[]>('list_captures')); setError(''); }
-    catch (e) { setError(`History unavailable: ${unavailable(e)}`); }
+    try { setCaptures(await invoke<Capture[]>('list_captures')); setError(''); setCopyStatus(null); }
+    catch (e) { setError(`Historial no disponible: ${unavailable(e)}`); }
   }, []);
 
   useEffect(() => { void currentView().then(setView); }, []);
@@ -66,6 +67,16 @@ export default function App() {
     void action().catch((e) => setError(unavailable(e))).finally(() => setBusy(false));
   };
   const startCapture = () => report(async () => { await invoke('start_capture'); });
+  const copyCapture = async (id: string) => {
+    setBusy(true); setError('');
+    try {
+      await invoke('copy_capture_to_clipboard', { id });
+      setCopyStatus({ id, message: 'Copiado al portapapeles' });
+      setTimeout(() => setCopyStatus(null), 2000);
+    } catch (e) {
+      setError(`No se pudo copiar: ${unavailable(e)}`);
+    } finally { setBusy(false); }
+  };
 
   useEffect(() => {
     if (view !== 'selector') return;
@@ -125,7 +136,7 @@ export default function App() {
       {drag && <div className="selection-box" style={{ left: Math.min(drag.start.x, drag.end.x), top: Math.min(drag.start.y, drag.end.y), width: Math.abs(drag.end.x - drag.start.x), height: Math.abs(drag.end.y - drag.start.y) }} />}
       {!drag && keyboardSelection && <div className="selection-box" style={{ left: keyboardSelection.x * (canvasRef.current?.clientWidth ?? 0) / snapshotSize.width, top: keyboardSelection.y * (canvasRef.current?.clientHeight ?? 0) / snapshotSize.height, width: keyboardSelection.width * (canvasRef.current?.clientWidth ?? 0) / snapshotSize.width, height: keyboardSelection.height * (canvasRef.current?.clientHeight ?? 0) / snapshotSize.height }} />}
     </div>
-    <div className="selector-hint"><MousePointer2 size={15} /> Drag or use arrows · Shift + arrows resize · Enter confirms · Esc cancels</div>
+    <div className="selector-hint"><MousePointer2 size={15} /> Arrastra o usa flechas · Shift + flechas redimensiona · Enter confirma · Esc cancela</div>
     {error && <div className="toast" role="alert">{error}</div>}
   </main>;
 
@@ -133,31 +144,31 @@ export default function App() {
   if (view === 'shelf') return <Shelf />;
 
   return <main className="app-shell" data-theme={appearance}>
-    <header className="topbar"><a className="brand" href="#history" aria-label="Clipora home"><span className="brand-mark" aria-hidden="true" />Clipora</a><div className="top-actions"><Button aria-label={`Switch to ${appearance === 'dark' ? 'light' : 'dark'} appearance`} onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}>{appearance === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button><Button aria-label="Start a capture" variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capture</Button></div></header>
-    <section className="content" id="history"><div className="page-heading"><div><p className="eyebrow">YOUR LIBRARY</p><h1>Recent captures</h1><p className="subheading">Private, stored on this device.</p></div><span className="count">{captures.length} {captures.length === 1 ? 'item' : 'items'}</span></div>
+    <header className="topbar"><a className="brand" href="#history" aria-label="Clipora home"><span className="brand-mark" aria-hidden="true" />Clipora</a><div className="top-actions"><Button aria-label={`Cambiar a ${appearance === 'dark' ? 'claro' : 'oscuro'} apariencia`} onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}>{appearance === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button><Button aria-label="Iniciar captura" variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capturar</Button></div></header>
+    <section className="content" id="history"><div className="page-heading"><div><p className="eyebrow">TU BIBLIOTECA</p><h1>Capturas recientes</h1><p className="subheading">Privadas, almacenadas en este dispositivo.</p></div><span className="count">{captures.length} {captures.length === 1 ? 'captura' : 'capturas'}</span></div>
       <MonitorPanel onError={setError} />
       {hotkeyError && <div className="error-banner" role="status">{hotkeyError}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
-      {!captures.length ? <div className="empty-state"><span className="empty-icon"><ImageIcon size={25} /></span><h2>No captures yet</h2><p>Your saved captures will appear here.</p><Button variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Start a capture</Button></div> : <div className="capture-grid" role="list" aria-label="Capture history">{captures.map((capture) => <article key={capture.id} className={`capture-card ${featured?.id === capture.id ? 'selected' : ''}`} role="listitem" tabIndex={0} onClick={() => setFeatured(capture)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFeatured(capture); } }}><img className="capture-thumb" src={getPreview(capture)} alt={`Capture, ${capture.width} by ${capture.height} pixels`} loading="lazy" /><div className="capture-meta"><div><strong>{capture.width} × {capture.height}</strong><span><Clock3 size={13} /> {time(capture.createdAt)}</span></div>{capture.copied && <span className="copied"><Check size={13} /> Copied</span>}</div></article>)}</div>}
-      {featured && <section className="detail-panel" aria-label="Selected capture"><div className="detail-heading"><div><p className="eyebrow">CAPTURE DETAILS</p><h2>{featured.width} × {featured.height}</h2></div><Button aria-label="Close details" onClick={() => setFeatured(null)}><X size={17} /></Button></div><img src={convertFileSrc(featured.id, 'clipora')} alt="Selected full capture" /><span className="muted">{featured.copied ? 'Copied to clipboard' : 'Not copied'}</span></section>}
+      {!captures.length ? <div className="empty-state"><span className="empty-icon"><ImageIcon size={25} /></span><h2>Sin capturas aún</h2><p>Tus capturas guardadas aparecerán aquí.</p><Button variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capturar</Button></div> : <div className="capture-grid" role="list" aria-label="Historial de capturas">{captures.map((capture) => <article key={capture.id} className={`capture-card ${featured?.id === capture.id ? 'selected' : ''}`} role="listitem" tabIndex={0} onClick={() => setFeatured(capture)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFeatured(capture); } }}><img className="capture-thumb" src={getPreview(capture)} alt={`Captura, ${capture.width} por ${capture.height} píxeles`} loading="lazy" /><div className="capture-meta"><div><strong>{capture.width} × {capture.height}</strong><span><Clock3 size={13} /> {time(capture.createdAt)}</span></div>{capture.copied ? <span className="copied"><Check size={13} /> Copiado</span> : <Button variant="primary" size="small" onClick={(e) => { e.stopPropagation(); void copyCapture(capture.id); }} disabled={busy}><Copy size={13} /> Copiar</Button>}</div></article>)}</div>}
+      {featured && <section className="detail-panel" aria-label="Captura seleccionada"><div className="detail-heading"><div><p className="eyebrow">DETALLES DE CAPTURA</p><h2>{featured.width} × {featured.height}</h2></div><Button aria-label="Cerrar detalles" onClick={() => setFeatured(null)}><X size={17} /></Button></div><img src={convertFileSrc(featured.id, 'clipora')} alt="Captura completa" /><span className="muted">{featured.copied ? 'Copiado al portapapeles' : 'No copiado'}</span></section>}
     </section>
   </main>;
 }
 
 function Preview({ onError }: { onError: (message: string) => void }) {
   const [capture, setCapture] = useState<Capture | null>(null);
-  const [status, setStatus] = useState('Ready to drag');
+  const [status, setStatus] = useState('Listo para arrastrar');
   const down = useRef<{ x: number; y: number } | null>(null);
   const dragging = useRef(false);
   useEffect(() => { void invoke<Capture>('preview_capture').then(setCapture).catch((e) => setStatus(unavailable(e))); }, []);
   const dragCapture = async () => {
     if (!capture || dragging.current) return;
     dragging.current = true;
-    setStatus('Starting native drag…');
-    try { await invoke('drag_capture', { id: capture.id }); setStatus('Drag complete'); }
-    catch (e) { setStatus(`Drag did not complete: ${unavailable(e)}`); }
+    setStatus('Iniciando arrastre nativo…');
+    try { await invoke('drag_capture', { id: capture.id }); setStatus('Arrastre completado'); }
+    catch (e) { setStatus(`El arrastre no se completó: ${unavailable(e)}`); }
     finally { dragging.current = false; }
   };
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') void invoke('dismiss_preview').catch((err) => onError(unavailable(err))); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onError]);
-  return <main className="preview-window"><div className="preview-title"><span className="brand-mark" /> <strong>Clipora capture</strong><Button aria-label="Dismiss preview" onClick={() => { void invoke('dismiss_preview').catch((e) => onError(unavailable(e))); }}><X size={17} /></Button></div>{capture ? <><img className="preview-image" src={convertFileSrc(`thumb-${capture.id}`, 'clipora')} alt={`Capture preview, ${capture.width} by ${capture.height} pixels`} draggable={false} onPointerDown={(e) => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); down.current = { x: e.clientX, y: e.clientY }; } }} onPointerMove={(e) => { const start = down.current; if (start && (e.buttons & 1) && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 6) { down.current = null; e.currentTarget.releasePointerCapture(e.pointerId); void dragCapture(); } }} onLostPointerCapture={() => { down.current = null; }} /><div className="preview-actions"><span><ArrowDownToLine size={16} /> Drag image to app</span><span><Copy size={14} /> {capture.copied ? 'Copied' : 'Not copied'}</span></div><p role="status" className="muted">{status} · Drag from the image while holding the mouse button.</p></> : <p role="status" className="muted">Loading latest capture…</p>}</main>;
+  return <main className="preview-window"><div className="preview-title"><span className="brand-mark" /> <strong>Captura de Clipora</strong><Button aria-label="Cerrar vista previa" onClick={() => { void invoke('dismiss_preview').catch((e) => onError(unavailable(e))); }}><X size={17} /></Button></div>{capture ? <><img className="preview-image" src={convertFileSrc(`thumb-${capture.id}`, 'clipora')} alt={`Vista previa de captura, ${capture.width} por ${capture.height} píxeles`} draggable={false} onPointerDown={(e) => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); down.current = { x: e.clientX, y: e.clientY }; } }} onPointerMove={(e) => { const start = down.current; if (start && (e.buttons & 1) && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 6) { down.current = null; e.currentTarget.releasePointerCapture(e.pointerId); void dragCapture(); } }} onLostPointerCapture={() => { down.current = null; }} /><div className="preview-actions"><span><ArrowDownToLine size={16} /> Arrastra imagen a la app</span><span><Copy size={14} /> {capture.copied ? 'Copiado' : 'No copiado'}</span></div><p role="status" className="muted">{status} · Arrastra desde la imagen manteniendo presionado el botón del ratón.</p></> : <p role="status" className="muted">Cargando última captura…</p>}</main>;
 }

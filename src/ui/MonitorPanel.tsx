@@ -66,44 +66,44 @@ export function MonitorPanel({ onError }: { onError: (message: string) => void }
   const action = monitorAction(state);
 
   const consentCard = <section className="monitor-panel" aria-labelledby="monitor-consent-title">
-    <h2 id="monitor-consent-title">Clipboard image monitoring</h2>
-    <p>Clipora will watch the system clipboard for images and store them only on this device. Nothing is uploaded.</p>
-    <p>Clipora cannot reliably know which app an image came from or whether it is a screenshot. It honors Windows opt-out markers for sensitive clipboard content.</p>
-    <p>Clipora never blocks or changes system shortcuts: Win+Shift+S and Print Screen keep working. You can pause or turn off monitoring at any time.</p>
-    <div className="monitor-actions"><Button variant="primary" disabled={busy} onClick={() => void update('set_monitor_consent', { granted: true })}>Enable monitoring</Button><Button disabled={busy} onClick={() => void update('set_monitor_consent', { granted: false })}>Not now</Button></div>
+    <h2 id="monitor-consent-title">Monitoreo de imágenes del portapapeles</h2>
+    <p>Clipora vigilará el portapapeles del sistema en busca de imágenes y las almacenará solo en este dispositivo. Nada se sube.</p>
+    <p>Clipora no puede saber con fiabilidad de qué aplicación proviene una imagen ni si es una captura de pantalla. Respeta los marcadores de exclusión de Windows para contenido sensible del portapapeles.</p>
+    <p>Clipora nunca bloquea ni cambia los atajos del sistema: Win+Shift+S e Impr Pant siguen funcionando. Puedes pausar o desactivar el monitoreo en cualquier momento.</p>
+    <div className="monitor-actions"><Button variant="primary" disabled={busy} onClick={() => void update('set_monitor_consent', { granted: true })}>Habilitar monitoreo</Button><Button disabled={busy} onClick={() => void update('set_monitor_consent', { granted: false })}>Ahora no</Button></div>
   </section>;
 
   const statusCard = <section className="monitor-panel monitor-status" aria-label="Clipboard monitoring">
-    <span role="status">Clipboard monitoring: {label === 'on' ? 'On' : label === 'paused' ? 'Paused' : label === 'off' ? 'Off' : 'Unavailable'}</span>
-    <div className="monitor-actions">{action === 'enable' ? <Button disabled={busy} onClick={() => setAsking(true)}>Enable</Button> : <><Button disabled={busy} onClick={() => void update('set_monitor_paused', { paused: action === 'pause' })}>{action === 'resume' ? 'Resume' : 'Pause'}</Button><Button disabled={busy} onClick={() => void update('set_monitor_consent', { granted: false })}>Turn off</Button></>}</div>
+    <span role="status">Monitoreo del portapapeles: {label === 'on' ? 'Activado' : label === 'paused' ? 'Pausado' : label === 'off' ? 'Desactivado' : 'No disponible'}</span>
+    <div className="monitor-actions">{action === 'enable' ? <Button disabled={busy} onClick={() => setAsking(true)}>Habilitar</Button> : <><Button disabled={busy} onClick={() => void update('set_monitor_paused', { paused: action === 'pause' })}>{action === 'resume' ? 'Reanudar' : 'Pausar'}</Button><Button disabled={busy} onClick={() => void update('set_monitor_consent', { granted: false })}>Desactivar</Button></>}</div>
   </section>;
 
   const diagnosticsCard = diagnostics && <section className="monitor-panel monitor-diagnostics" aria-label="Diagnostics">
-    <h2>Diagnostics</h2>
+    <h2>Diagnóstico</h2>
     <button className="diagnostics-toggle" onClick={() => setDiagnosticsOpen(!diagnosticsOpen)} aria-expanded={diagnosticsOpen}>
-      {diagnosticsOpen ? 'Hide' : 'Show'} diagnostic information
+      {diagnosticsOpen ? 'Ocultar' : 'Mostrar'} información de diagnóstico
     </button>
     {diagnosticsOpen && <div className="diagnostics-content">
       <table>
         <tbody>
-          <tr><td>Version</td><td>{diagnostics.version}</td></tr>
-          <tr><td>Build commit</td><td>{diagnostics.commit}</td></tr>
-          <tr><td>Monitor running</td><td>{diagnostics.monitor_running ? 'Yes' : 'No'}</td></tr>
-          <tr><td>Consent</td><td>{diagnostics.monitor_consent === null ? 'Not asked' : diagnostics.monitor_consent ? 'Granted' : 'Declined'}</td></tr>
-          <tr><td>Monitor paused</td><td>{diagnostics.monitor_paused ? 'Yes' : 'No'}</td></tr>
-          <tr><td>Shelf items</td><td>{diagnostics.shelf_items}</td></tr>
-          <tr><td>Shelf visible</td><td>{diagnostics.shelf_visible}</td></tr>
-          <tr><td>Last event</td><td>{diagnostics.last_event ?? '—'}</td></tr>
-          <tr><td>Last error</td><td>{diagnostics.last_error ?? '—'}</td></tr>
+          <tr><td>Versión</td><td>{diagnostics.version}</td></tr>
+          <tr><td>Commit de compilación</td><td>{diagnostics.commit}</td></tr>
+          <tr><td>Monitor en ejecución</td><td>{diagnostics.monitor_running ? 'Sí' : 'No'}</td></tr>
+          <tr><td>Consentimiento</td><td>{diagnostics.monitor_consent === null ? 'No preguntado' : diagnostics.monitor_consent ? 'Concedido' : 'Denegado'}</td></tr>
+          <tr><td>Monitor pausado</td><td>{diagnostics.monitor_paused ? 'Sí' : 'No'}</td></tr>
+          <tr><td>Elementos de la bandeja</td><td>{diagnostics.shelf_items}</td></tr>
+          <tr><td>Elementos visibles</td><td>{diagnostics.shelf_visible}</td></tr>
+          <tr><td>Último evento</td><td>{diagnostics.last_event ?? '—'}</td></tr>
+          <tr><td>Último error</td><td>{diagnostics.last_error ?? '—'}</td></tr>
         </tbody>
       </table>
       <div className="diagnostics-logs">
-        <h3>Recent logs</h3>
-        <pre>{diagnostics.diagnostic_logs.slice(-20).join('\n') || 'No logs yet.'}</pre>
+        <h3>Registros recientes</h3>
+        <pre>{diagnostics.diagnostic_logs.slice(-20).join('\n') || 'Sin registros aún.'}</pre>
       </div>
       <div className="monitor-actions">
-        <Button disabled={busy} onClick={refreshDiagnostics}>Refresh diagnostics</Button>
-        <Button variant="primary" disabled={busy} onClick={showTestThumbnail}>Show test thumbnail</Button>
+        <Button disabled={busy} onClick={refreshDiagnostics}>Actualizar diagnóstico</Button>
+        <Button variant="primary" disabled={busy} onClick={showTestThumbnail}>Mostrar miniatura de prueba</Button>
       </div>
     </div>}
   </section>;

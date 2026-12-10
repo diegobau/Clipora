@@ -420,6 +420,26 @@ fn set_autostart(_app: AppHandle, _webview: WebviewWindow, enabled: bool) -> App
     clipora_platform::autostart::set_autostart(enabled).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn copy_capture_to_clipboard(app: AppHandle, _webview: WebviewWindow, id: String) -> AppResult<()> {
+    let engine = app.state::<Engine>();
+    let path = history::asset_path(&engine.root, &id, false).ok_or("Invalid capture ID")?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("Could not read capture file: {e}"))?;
+    let image = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("Cannot decode image format: {e}"))?
+        .decode()
+        .map_err(|e| format!("Cannot decode image: {e}"))?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    let frame = clipora_core::Frame {
+        bounds: clipora_core::Rect { x: 0, y: 0, width, height },
+        rgba: image.into_raw(),
+    };
+    clipora_platform::copy_image(&frame).map_err(|e| format!("Could not copy to clipboard: {e}"))?;
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DiagnosticInfo {
@@ -505,7 +525,7 @@ fn main() {
             list_captures, preview_capture, dismiss_preview, drag_capture, hotkey_error,
             get_monitor_state, set_monitor_consent, set_monitor_paused,
             shelf::shelf_state, shelf::shelf_close, shelf::shelf_close_all, shelf::shelf_toggle_pin, shelf::shelf_resize,
-            delete_capture, get_autostart, set_autostart, get_diagnostics, show_test_thumbnail])
+            delete_capture, get_autostart, set_autostart, get_diagnostics, show_test_thumbnail, copy_capture_to_clipboard])
         .build(tauri::generate_context!()).expect("Could not start Clipora")
         .run(|app, event| {
             match event {
