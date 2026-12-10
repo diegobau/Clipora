@@ -1,3 +1,5 @@
+pub mod dib;
+
 use std::error::Error;
 use std::fmt;
 #[cfg(not(windows))]

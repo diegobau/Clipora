@@ -6,6 +6,7 @@ license = "MIT"
 description = "Native Windows capture and clipboard operations for Clipora"
 
 [dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 clipora-core = { path = "../clipora-core" }
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 

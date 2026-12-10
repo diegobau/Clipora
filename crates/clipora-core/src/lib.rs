@@ -1,6 +1,9 @@
 use std::error::Error;
 use std::fmt;
 
+mod ingest;
+pub use ingest::*;
+
 /// A rectangle in physical desktop pixels. Right and bottom edges are exclusive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -70,6 +73,36 @@ impl Frame {
     }
 }
 
+/// Resource limits applied to an image before it enters history.
+#[derive(Clone, Copy, Debug)]
+pub struct IngestLimits {
+    pub max_dimension: u32,
+    pub max_pixels: u64,
+    pub max_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IngestValidationError {
+    Empty,
+    DimensionLimit,
+    PixelLimit,
+    ByteLimit,
+    InvalidBufferLength,
+}
+
+/// Validate dimensions and tightly packed RGBA length without allocating.
+pub fn validate_ingest_frame(frame: &Frame, limits: IngestLimits) -> Result<(), IngestValidationError> {
+    let (width, height) = (frame.bounds.width, frame.bounds.height);
+    if width == 0 || height == 0 { return Err(IngestValidationError::Empty); }
+    if width > limits.max_dimension || height > limits.max_dimension { return Err(IngestValidationError::DimensionLimit); }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > limits.max_pixels { return Err(IngestValidationError::PixelLimit); }
+    let bytes = pixels.checked_mul(4).ok_or(IngestValidationError::ByteLimit)?;
+    if bytes > limits.max_bytes { return Err(IngestValidationError::ByteLimit); }
+    if u64::try_from(frame.rgba.len()).ok() != Some(bytes) { return Err(IngestValidationError::InvalidBufferLength); }
+    Ok(())
+}
+
 /// Validate a rectangle and return tightly packed RGBA storage size.
 pub fn rgba_len(rect: Rect) -> Result<usize, FrameError> {
     if rect.width == 0 || rect.height == 0 { return Err(FrameError::EmptyRectangle); }
@@ -91,6 +124,22 @@ mod tests {
     fn sample() -> Frame {
         let bounds = Rect { x: -2, y: -1, width: 3, height: 2 };
         Frame { bounds, rgba: (0..24).collect() }
+    }
+
+    #[test]
+    fn ingest_validation_checks_dimensions_pixels_bytes_and_buffer() {
+        let limits = IngestLimits { max_dimension: 3, max_pixels: 6, max_bytes: 24 };
+        assert_eq!(validate_ingest_frame(&sample(), limits), Ok(()));
+        let mut frame = sample();
+        frame.bounds.width = 0;
+        assert_eq!(validate_ingest_frame(&frame, limits), Err(IngestValidationError::Empty));
+        frame.bounds.width = 4;
+        assert_eq!(validate_ingest_frame(&frame, limits), Err(IngestValidationError::DimensionLimit));
+        frame.bounds.width = 3;
+        assert_eq!(validate_ingest_frame(&frame, IngestLimits { max_pixels: 5, ..limits }), Err(IngestValidationError::PixelLimit));
+        assert_eq!(validate_ingest_frame(&frame, IngestLimits { max_bytes: 23, ..limits }), Err(IngestValidationError::ByteLimit));
+        frame.rgba.pop();
+        assert_eq!(validate_ingest_frame(&frame, limits), Err(IngestValidationError::InvalidBufferLength));
     }
 
     #[test]
