@@ -231,8 +231,15 @@ fn image_for(app: &AppHandle, label: &str, key: &str) -> Option<Vec<u8>> {
     std::fs::read(history::asset_path(&engine.root, id, thumb)?).ok()
 }
 
+fn data_root(default: PathBuf, override_dir: Option<std::ffi::OsString>) -> PathBuf {
+    override_dir.filter(|value| !value.is_empty()).map(PathBuf::from).unwrap_or(default)
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let root = app.path().app_local_data_dir()?.join("captures");
+    // An explicit data directory keeps isolated runs away from the normal capture history.
+    let override_dir = std::env::var_os("CLIPORA_DATA_DIR");
+    let default = if override_dir.as_ref().is_some_and(|value| !value.is_empty()) { PathBuf::new() } else { app.path().app_local_data_dir()?.join("captures") };
+    let root = data_root(default, override_dir);
     app.manage(Engine { root, busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), restore_main: AtomicBool::new(false) });
     let open = MenuItem::with_id(app, "open", "Open history", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
@@ -300,6 +307,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn data_dir_override_uses_nonempty_value_or_default() {
+        let default = PathBuf::from("default/captures");
+        assert_eq!(data_root(default.clone(), None), default);
+        assert_eq!(data_root(default.clone(), Some(std::ffi::OsString::new())), default);
+        assert_eq!(data_root(default, Some(std::ffi::OsString::from("custom"))), PathBuf::from("custom"));
+    }
     #[test]
     fn converts_local_selection_without_losing_negative_desktop_origin() {
         let bounds = Rect { x: -1280, y: -100, width: 3200, height: 1180 };
