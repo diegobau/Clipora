@@ -11,6 +11,7 @@ tauri-build = { version = "=2.7.0", features = [] }
 tauri = { version = "=2.12.0", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "=2.4.1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.157"
 clipora-core = { path = "../crates/clipora-core" }
 clipora-platform = { path = "../crates/clipora-platform" }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
