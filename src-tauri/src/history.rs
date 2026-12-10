@@ -34,6 +34,23 @@ fn database(root: &Path) -> AppResult<Connection> {
             created_at INTEGER NOT NULL, copied INTEGER NOT NULL
         );"
     ).map_err(message)?;
+    let columns = {
+        let mut statement = db.prepare("PRAGMA table_info(capture)").map_err(message)?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(1)).map_err(message)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(message)?
+    };
+    for (name, definition) in [
+        ("hash", "BLOB NULL"),
+        ("source", "TEXT NOT NULL DEFAULT 'clipora'"),
+        ("source_app", "TEXT NULL"),
+        ("last_seen_at", "INTEGER NULL"),
+        ("seen_count", "INTEGER NOT NULL DEFAULT 1"),
+    ] {
+        if !columns.iter().any(|column| column == name) {
+            db.execute_batch(&format!("ALTER TABLE capture ADD COLUMN {name} {definition}")).map_err(message)?;
+        }
+    }
+    db.execute_batch("CREATE INDEX IF NOT EXISTS capture_hash ON capture(hash)").map_err(message)?;
     Ok(db)
 }
 
@@ -91,6 +108,24 @@ pub fn list(root: &Path) -> AppResult<Vec<Capture>> {
 mod tests {
     use super::*;
     use clipora_core::Rect;
+
+    #[test]
+    fn migration_preserves_legacy_rows_and_is_idempotent() {
+        let root = std::env::temp_dir().join(format!("clipora-migration-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(&root).unwrap();
+        let db = Connection::open(root.join("history.sqlite3")).unwrap();
+        db.execute_batch("CREATE TABLE capture (id INTEGER PRIMARY KEY AUTOINCREMENT, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at INTEGER NOT NULL, copied INTEGER NOT NULL); INSERT INTO capture VALUES (1,2,3,123,1);").unwrap();
+        drop(db);
+        for _ in 0..2 {
+            let rows = list(&root).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!((rows[0].id.as_str(), rows[0].width, rows[0].height, rows[0].created_at, rows[0].copied), ("1", 2, 3, 123, true));
+            let db = database(&root).unwrap();
+            let (hash, source, count): (Option<Vec<u8>>, String, i64) = db.query_row("SELECT hash,source,seen_count FROM capture WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            assert_eq!((hash, source.as_str(), count), (None, "clipora", 1));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn asset_keys_never_accept_paths_or_noncanonical_ids() {

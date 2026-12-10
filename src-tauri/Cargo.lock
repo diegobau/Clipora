@@ -399,6 +399,9 @@ dependencies = [
 [[package]]
 name = "clipora-core"
 version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
+]
 
 [[package]]
 name = "clipora-platform"
@@ -406,6 +409,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "clipora-core",
+ "image",
  "windows 0.58.0",
 ]
 
