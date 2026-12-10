@@ -2,6 +2,7 @@
 
 mod history;
 mod settings;
+mod monitor;
 
 use clipora_core::{Frame, Rect};
 use history::{AppResult, Capture};
@@ -14,6 +15,8 @@ struct Selection { frame: Frame, encoded: Vec<u8> }
 struct Engine {
     root: PathBuf,
     settings: Mutex<settings::Settings>,
+    policy: Mutex<clipora_core::IngestPolicy<clipora_core::SystemClock>>,
+    monitor: monitor::Monitor,
     busy: AtomicBool,
     selection: Mutex<Option<Selection>>,
     preview: Mutex<Option<Capture>>,
@@ -104,8 +107,7 @@ fn get_monitor_state(app: AppHandle, webview: WebviewWindow) -> AppResult<Monito
     from(&webview, "main")?;
     let engine = app.state::<Engine>();
     let settings = engine.settings.lock().map_err(|e| e.to_string())?;
-    // T1c-3b: reflect monitor
-    Ok(MonitorState { consent: settings.monitor_consent, paused: settings.monitor_paused, running: false })
+    Ok(MonitorState { consent: settings.monitor_consent, paused: settings.monitor_paused, running: engine.monitor.is_running()? })
 }
 
 #[tauri::command]
@@ -117,7 +119,7 @@ fn set_monitor_consent(app: AppHandle, webview: WebviewWindow, granted: bool) ->
     next.monitor_consent = Some(granted);
     settings::save(&engine.root, &next)?;
     *current = next;
-    Ok(())
+    if settings::should_start_monitor(&current) { engine.monitor.start(&app) } else { engine.monitor.stop() }
 }
 
 #[tauri::command]
@@ -129,7 +131,7 @@ fn set_monitor_paused(app: AppHandle, webview: WebviewWindow, paused: bool) -> A
     next.monitor_paused = paused;
     settings::save(&engine.root, &next)?;
     *current = next;
-    Ok(())
+    if settings::should_start_monitor(&current) { engine.monitor.start(&app) } else { engine.monitor.stop() }
 }
 
 #[derive(Serialize)]
@@ -172,8 +174,11 @@ async fn finish_selection(app: AppHandle, webview: WebviewWindow, selection: Off
     };
     close(&app, "selector");
     let root = engine.root.clone();
+    let worker_app = app.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
         let image = frame.crop(rect).map_err(|e| e.to_string())?;
+        let hash = clipora_core::content_hash(&image);
+        worker_app.state::<Engine>().policy.lock().map_err(|e| e.to_string())?.register_self_write(hash);
         let copied = clipora_platform::copy_image(&image).is_ok();
         history::save(&root, image, copied).map_err(|error| {
             if copied { format!("Copied, but could not save capture: {error}") } else { format!("Could not copy or save capture: {error}") }
@@ -184,6 +189,12 @@ async fn finish_selection(app: AppHandle, webview: WebviewWindow, selection: Off
     let _ = app.emit_to("main", "capture-saved", ());
     if let Err(e) = show_preview(&app, capture) { say(&app, e); }
     Ok(())
+}
+
+fn notify_shelf(app: &AppHandle, outcome: &history::Ingested) {
+    let capture = match outcome { history::Ingested::Created(capture) | history::Ingested::Reused(capture) => capture };
+    // T2: floating shelf replaces this
+    if let Err(error) = show_preview(app, capture.clone()) { eprintln!("Clipora: {error}"); }
 }
 
 fn show_preview(app: &AppHandle, capture: Capture) -> tauri::Result<()> {
@@ -279,8 +290,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let override_dir = std::env::var_os("CLIPORA_DATA_DIR");
     let default = if override_dir.as_ref().is_some_and(|value| !value.is_empty()) { PathBuf::new() } else { app.path().app_local_data_dir()?.join("captures") };
     let root = data_root(default, override_dir);
-    let settings = Mutex::new(settings::load(&root));
-    app.manage(Engine { root, settings, busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), restore_main: AtomicBool::new(false) });
+    let settings = settings::load(&root);
+    let start_monitor = settings::should_start_monitor(&settings);
+    app.manage(Engine { root, settings: Mutex::new(settings), policy: Mutex::new(clipora_core::IngestPolicy::new(clipora_core::SystemClock::default(), Duration::from_secs(3), Duration::from_millis(750), 64)), monitor: monitor::Monitor::new(), busy: AtomicBool::new(false), selection: Mutex::new(None), preview: Mutex::new(None), restore_main: AtomicBool::new(false) });
     let open = MenuItem::with_id(app, "open", "Open history", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Clipora", true, None::<&str>)?;
@@ -294,6 +306,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             _ => (),
         }).build(app)?;
     show_main(app.handle())?;
+    if start_monitor { app.state::<Engine>().monitor.start(app.handle()).map_err(std::io::Error::other)?; }
     if let Err(error) = app.global_shortcut().register(Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Digit4)) {
         app.manage(HotkeyError(format!("Ctrl+Shift+4 unavailable: {error}. Use the tray or Capture button.")));
     }
@@ -340,8 +353,12 @@ fn main() {
             list_captures, preview_capture, dismiss_preview, drag_capture, hotkey_error,
             get_monitor_state, set_monitor_consent, set_monitor_paused])
         .build(tauri::generate_context!()).expect("Could not start Clipora")
-        .run(|_, event| {
-            if let RunEvent::ExitRequested { code: None, api, .. } = event { api.prevent_exit(); }
+        .run(|app, event| {
+            match event {
+                RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+                RunEvent::Exit => if let Err(error) = app.state::<Engine>().monitor.stop() { eprintln!("Clipora: {error}"); },
+                _ => (),
+            }
         });
 }
 
