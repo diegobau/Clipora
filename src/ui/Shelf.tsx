@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { CaptureCard } from './CaptureCard';
+import { ListShelf } from './ListShelf';
 import { useShelf } from './useShelf';
 
 export type Timer = { elapsed: number; startedAt: number | null };
@@ -14,7 +15,6 @@ export function ClassicShelf({ shelf }: { shelf: Engine }) {
   const items = shelf.expanded ? shelf.items : shelf.visibleItems;
   return <div className="shelf-list">{items.map(item => <div key={`${item.capture.id}-${item.addedAt}`} className="shelf-entry"><CaptureCard item={item} toast={shelf.setMessage} close={shelf.closeCapture} pin={shelf.togglePin} /></div>)}</div>;
 }
-export function ListShelf(_props: { shelf: Engine }) { return <div className="shelf-list" />; }
 export function ClotheslineShelf(_props: { shelf: Engine }) { return <div className="shelf-list" />; }
 export function Shelf() {
   const shelf = useShelf();

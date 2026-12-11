@@ -36,7 +36,7 @@ describe('shared shelf', () => {
     render(createElement(Shelf));
     expect(await screen.findByText('Copiar')).toBeTruthy();
     useShelfSettings.setState({ shelfStyle: 'List' });
-    await waitFor(() => expect(screen.queryByText('Copiar')).toBeNull());
+    await waitFor(() => expect(screen.getByText('Copiar').closest('article')?.style.height).toBe('48px'));
     useShelfSettings.setState({ shelfStyle: 'Classic' });
     expect(await screen.findByText('Copiar')).toBeTruthy();
     cleanup();
