@@ -1,0 +1,22 @@
+import { useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import type { PointerEvent } from 'react';
+
+export function useDragPreview(id: string, toast: (message: string) => void, pause: () => void, resume: () => void) {
+  const down = useRef<{ x: number; y: number } | null>(null);
+  const dragging = useRef(false);
+  const [lifted, setLifted] = useState(false);
+  const start = async () => {
+    dragging.current = true; setLifted(true); pause(); toast('Arrastre nativo iniciado');
+    try { await invoke('drag_capture', { id }); toast('Arrastre completado'); }
+    catch (error) { toast(String(error).includes('Drag cancelled') ? 'Arrastre cancelado' : `No se pudo arrastrar: ${String(error)}`); }
+    finally { dragging.current = false; setLifted(false); resume(); }
+  };
+  return { dragging, down, lifted,
+    onPointerDown: (e: PointerEvent<HTMLImageElement>) => { if (e.button !== 0 || dragging.current) return; pause(); e.currentTarget.setPointerCapture(e.pointerId); down.current = { x: e.clientX, y: e.clientY }; },
+    onPointerMove: (e: PointerEvent<HTMLImageElement>) => { const origin = down.current; if (origin && (e.buttons & 1) && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) >= 4) { down.current = null; e.currentTarget.releasePointerCapture(e.pointerId); void start(); } },
+    onPointerUp: () => { down.current = null; if (!dragging.current) resume(); },
+    onPointerCancel: () => { down.current = null; if (!dragging.current) { setLifted(false); resume(); } },
+    onLostPointerCapture: () => { down.current = null; },
+  };
+}
