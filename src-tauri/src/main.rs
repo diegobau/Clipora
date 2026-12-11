@@ -159,6 +159,50 @@ fn set_monitor_paused(app: AppHandle, webview: WebviewWindow, paused: bool) -> A
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShelfSettings {
+    shelf_style: settings::ShelfStyle, shelf_position: settings::ShelfPosition,
+    shelf_monitor: Option<String>, shelf_thumbnail_size: u32, shelf_max_visible: usize,
+    shelf_duration_seconds: u64, shelf_persist_indefinitely: bool,
+    shelf_animation: settings::AnimationIntensity, shelf_opacity: f32,
+    shelf_autohide: bool, theme: settings::Theme,
+}
+
+#[tauri::command]
+fn get_shelf_settings(app: AppHandle, webview: WebviewWindow) -> AppResult<ShelfSettings> {
+    from(&webview, "main")?;
+    let engine = app.state::<Engine>();
+    let s = engine.settings.lock().map_err(|e| e.to_string())?;
+    Ok(ShelfSettings { shelf_style: s.shelf_style.clone(), shelf_position: s.shelf_position.clone(), shelf_monitor: s.shelf_monitor.clone(), shelf_thumbnail_size: s.shelf_thumbnail_size, shelf_max_visible: s.shelf_max_visible, shelf_duration_seconds: s.shelf_duration_seconds, shelf_persist_indefinitely: s.shelf_persist_indefinitely, shelf_animation: s.shelf_animation.clone(), shelf_opacity: s.shelf_opacity, shelf_autohide: s.shelf_autohide, theme: s.theme.clone() })
+}
+
+#[tauri::command]
+fn set_shelf_setting(app: AppHandle, webview: WebviewWindow, key: String, value: String) -> AppResult<()> {
+    from(&webview, "main")?;
+    let engine = app.state::<Engine>();
+    let mut current = engine.settings.lock().map_err(|e| e.to_string())?;
+    let mut next = current.clone();
+    macro_rules! parse { ($ty:ty) => { serde_json::from_str::<$ty>(&value).map_err(|e| e.to_string())? }; }
+    match key.as_str() {
+        "shelfStyle" => next.shelf_style = serde_json::from_value(value.into()).map_err(|e| e.to_string())?,
+        "shelfPosition" => next.shelf_position = serde_json::from_value(value.into()).map_err(|e| e.to_string())?,
+        "shelfMonitor" => next.shelf_monitor = parse!(Option<String>),
+        "shelfThumbnailSize" => next.shelf_thumbnail_size = parse!(u32),
+        "shelfMaxVisible" => next.shelf_max_visible = parse!(usize),
+        "shelfDurationSeconds" => next.shelf_duration_seconds = parse!(u64),
+        "shelfPersistIndefinitely" => next.shelf_persist_indefinitely = parse!(bool),
+        "shelfAnimation" => next.shelf_animation = serde_json::from_value(value.into()).map_err(|e| e.to_string())?,
+        "shelfOpacity" => next.shelf_opacity = parse!(f32),
+        "shelfAutohide" => next.shelf_autohide = parse!(bool),
+        "theme" => next.theme = serde_json::from_value(value.into()).map_err(|e| e.to_string())?,
+        _ => return Err("Unknown shelf setting".into()),
+    }
+    settings::save(&engine.root, &next)?;
+    *current = next;
+    Ok(())
+}
+
+#[derive(Serialize)]
 struct Size { width: u32, height: u32 }
 
 #[tauri::command]
@@ -553,7 +597,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![start_capture, selection_info, finish_selection, cancel_selection,
             list_captures, preview_capture, dismiss_preview, drag_capture, hotkey_error,
-            get_monitor_state, set_monitor_consent, set_monitor_paused,
+            get_monitor_state, set_monitor_consent, set_monitor_paused, get_shelf_settings, set_shelf_setting,
             shelf::shelf_state, shelf::shelf_close, shelf::shelf_close_all, shelf::shelf_toggle_pin, shelf::shelf_resize,
             delete_capture, get_autostart, set_autostart, get_diagnostics, show_test_thumbnail, copy_capture_to_clipboard, save_capture, open_capture_in_main, shelf_show_capture])
         .build(tauri::generate_context!()).expect("Could not start Clipora")
