@@ -142,6 +142,30 @@ pub fn delete(root: &Path, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+pub fn get(root: &Path, id: &str) -> AppResult<Capture> {
+    asset_path(root, id, false).ok_or("Invalid capture ID")?;
+    let db = database(root)?;
+    db.query_row("SELECT id,width,height,created_at,copied,source,source_app,COALESCE(last_seen_at,created_at),seen_count FROM capture WHERE id=?1", params![id], capture_from_row)
+        .optional().map_err(message)?.ok_or("Capture not found".into())
+}
+
+pub fn save_copy(root: &Path, pictures: &Path, id: &str) -> AppResult<PathBuf> {
+    use std::io::Write;
+    get(root, id)?;
+    let bytes = fs::read(asset_path(root, id, false).ok_or("Invalid capture ID")?).map_err(message)?;
+    let directory = pictures.join("Clipora");
+    fs::create_dir_all(&directory).map_err(message)?;
+    for suffix in 0..u32::MAX {
+        let path = directory.join(format!("Clipora-{id}-{suffix}.png"));
+        match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => { file.write_all(&bytes).map_err(message)?; return Ok(path); }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(message(e)),
+        }
+    }
+    Err("No unique filename available".into())
+}
+
 pub fn list(root: &Path) -> AppResult<Vec<Capture>> {
     let db = database(root)?;
     let mut statement = db.prepare("SELECT id,width,height,created_at,copied,source,source_app,COALESCE(last_seen_at,created_at),seen_count FROM capture ORDER BY id DESC LIMIT 200").map_err(message)?;
@@ -251,6 +275,22 @@ mod tests {
         assert_eq!(image::open(asset_path(&fixture, &record.id, false).unwrap()).unwrap().into_rgba8().into_raw(), rgba);
         assert!(asset_path(&fixture, &record.id, true).unwrap().is_file());
         fs::remove_dir_all(fixture).unwrap();
+    }
+
+    #[test]
+    fn finds_history_capture_and_saves_unique_png_copies() {
+        let root = fixture();
+        let record = save(&root, frame(1, 1, vec![4, 5, 6, 255]), false).unwrap();
+        assert_eq!(get(&root, &record.id).unwrap().id, record.id);
+        assert!(get(&root, "../bad").is_err());
+        let pictures = root.join("pictures");
+        let first = save_copy(&root, &pictures, &record.id).unwrap();
+        let second = save_copy(&root, &pictures, &record.id).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read(&first).unwrap(), fs::read(asset_path(&root, &record.id, false).unwrap()).unwrap());
+        assert_eq!(fs::read(&second).unwrap(), fs::read(&first).unwrap());
+        assert!(save_copy(&root, &pictures, "../bad").is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

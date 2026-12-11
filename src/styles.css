@@ -2,7 +2,8 @@
 
 html:has(.shelf), body:has(.shelf) { background: transparent; min-width: 0; min-height: 0; }
 .shelf { padding: 5px 10px; height: 100vh; overflow: hidden; background: transparent; }
-.shelf-list { max-height: calc(100vh - 35px); overflow-y: auto; display: grid; gap: 4px; }
+.shelf-list { max-height: calc(100vh - 10px); overflow-y: auto; display: grid; gap: 4px; }
+.shelf-has-footer .shelf-list { max-height: calc(100vh - 35px); }
 .shelf-item { position: relative; width: 240px; height: 155px; border-radius: 12px; background: #1e293b; box-shadow: 0 3px 12px #0007; transition: opacity 180ms, transform 180ms; }
 .shelf-item img { width: 100%; height: 100%; object-fit: contain; border-radius: 12px; touch-action: none; cursor: grab; }
 .shelf-exit { opacity: 0; transform: translateY(8px) scale(.96); }

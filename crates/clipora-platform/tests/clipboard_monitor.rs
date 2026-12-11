@@ -1,7 +1,10 @@
 #![cfg(windows)]
 
 use clipora_platform::ClipboardMonitor;
-use std::{sync::mpsc, time::Duration};
+use std::{sync::{mpsc, Mutex}, time::Duration};
+
+// These tests share the Windows clipboard, so their writes must not overlap.
+static CLIPBOARD_TEST: Mutex<()> = Mutex::new(());
 
 fn write_image(value: u8) {
     let mut clipboard = arboard::Clipboard::new().unwrap();
@@ -16,6 +19,7 @@ fn write_image(value: u8) {
 
 #[test]
 fn receives_one_image() {
+    let _guard = CLIPBOARD_TEST.lock().unwrap();
     let (tx, rx) = mpsc::channel();
     let _monitor = ClipboardMonitor::start(move |event| { tx.send(event).unwrap(); }).unwrap();
     write_image(31);
@@ -27,6 +31,7 @@ fn receives_one_image() {
 
 #[test]
 fn pause_and_resume() {
+    let _guard = CLIPBOARD_TEST.lock().unwrap();
     let (tx, rx) = mpsc::channel();
     let monitor = ClipboardMonitor::start(move |event| { tx.send(event).unwrap(); }).unwrap();
     monitor.pause();

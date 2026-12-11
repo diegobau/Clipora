@@ -269,9 +269,11 @@ fn dismiss_preview(app: AppHandle, webview: WebviewWindow) -> AppResult<()> {
 
 #[tauri::command]
 async fn drag_capture(app: AppHandle, webview: WebviewWindow, id: String) -> AppResult<()> {
-    from(&webview, "preview")?;
-    let record = preview_capture(app.clone(), webview.clone())?;
-    if record.id != id { return Err("This capture is not active".into()); }
+    match webview.label() {
+        "preview" => if preview_capture(app.clone(), webview.clone())?.id != id { return Err("This capture is not active".into()); },
+        "shelf" => if !shelf::authorized_asset(&app.state::<Engine>().shelf.lock().map_err(|e| e.to_string())?, &id) { return Err("This capture is not active".into()); },
+        _ => return Err("This operation is not available in this window".into()),
+    }
     #[cfg(windows)] {
         let engine = app.state::<Engine>();
         let path = history::asset_path(&engine.root, &id, false).filter(|p| p.is_file()).ok_or("Capture file unavailable")?;
@@ -404,10 +406,12 @@ fn capture_in_background(app: &AppHandle) {
 
 #[tauri::command]
 fn delete_capture(app: AppHandle, webview: WebviewWindow, id: String) -> AppResult<()> {
-    crate::from(&webview, "main")?;
-    crate::from(&webview, "shelf")?;
+    if !matches!(webview.label(), "main" | "shelf") { return Err("This operation is not available in this window".into()); }
     let root = app.state::<Engine>().root.clone();
-    history::delete(&root, &id).map_err(|e| format!("Could not delete capture {id}: {e}"))
+    history::delete(&root, &id).map_err(|e| format!("Could not delete capture {id}: {e}"))?;
+    shelf::remove_capture(&app, id)?;
+    let _ = app.emit_to("main", "capture-saved", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -421,8 +425,10 @@ fn set_autostart(_app: AppHandle, _webview: WebviewWindow, enabled: bool) -> App
 }
 
 #[tauri::command]
-fn copy_capture_to_clipboard(app: AppHandle, _webview: WebviewWindow, id: String) -> AppResult<()> {
+fn copy_capture_to_clipboard(app: AppHandle, webview: WebviewWindow, id: String) -> AppResult<()> {
+    if !matches!(webview.label(), "main" | "shelf") { return Err("This operation is not available in this window".into()); }
     let engine = app.state::<Engine>();
+    history::get(&engine.root, &id)?;
     let path = history::asset_path(&engine.root, &id, false).ok_or("Invalid capture ID")?;
     let bytes = std::fs::read(&path).map_err(|e| format!("Could not read capture file: {e}"))?;
     let image = image::ImageReader::new(std::io::Cursor::new(&bytes))
@@ -436,7 +442,31 @@ fn copy_capture_to_clipboard(app: AppHandle, _webview: WebviewWindow, id: String
         bounds: clipora_core::Rect { x: 0, y: 0, width, height },
         rgba: image.into_raw(),
     };
+    engine.policy.lock().map_err(|e| e.to_string())?.register_self_write(clipora_core::content_hash(&frame));
     clipora_platform::copy_image(&frame).map_err(|e| format!("Could not copy to clipboard: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn save_capture(app: AppHandle, webview: WebviewWindow, id: String) -> AppResult<String> {
+    if !matches!(webview.label(), "main" | "shelf") { return Err("This operation is not available in this window".into()); }
+    let pictures = app.path().picture_dir().map_err(|e| e.to_string())?;
+    Ok(history::save_copy(&app.state::<Engine>().root, &pictures, &id)?.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn open_capture_in_main(app: AppHandle, webview: WebviewWindow, id: String) -> AppResult<()> {
+    if !matches!(webview.label(), "main" | "shelf") { return Err("This operation is not available in this window".into()); }
+    let capture = history::get(&app.state::<Engine>().root, &id)?;
+    show_main(&app).map_err(|e| e.to_string())?;
+    app.emit_to("main", "open-capture", capture).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn shelf_show_capture(app: AppHandle, webview: WebviewWindow, id: String) -> AppResult<()> {
+    from(&webview, "main")?;
+    let capture = history::get(&app.state::<Engine>().root, &id)?;
+    shelf::notify_shelf(&app, &Ingested::Reused(capture));
     Ok(())
 }
 
@@ -525,7 +555,7 @@ fn main() {
             list_captures, preview_capture, dismiss_preview, drag_capture, hotkey_error,
             get_monitor_state, set_monitor_consent, set_monitor_paused,
             shelf::shelf_state, shelf::shelf_close, shelf::shelf_close_all, shelf::shelf_toggle_pin, shelf::shelf_resize,
-            delete_capture, get_autostart, set_autostart, get_diagnostics, show_test_thumbnail, copy_capture_to_clipboard])
+            delete_capture, get_autostart, set_autostart, get_diagnostics, show_test_thumbnail, copy_capture_to_clipboard, save_capture, open_capture_in_main, shelf_show_capture])
         .build(tauri::generate_context!()).expect("Could not start Clipora")
         .run(|app, event| {
             match event {

@@ -122,6 +122,10 @@ fn dispatch(app: &tauri::AppHandle, f: impl FnOnce(&tauri::AppHandle) -> crate::
     })).map_err(|e| e.to_string())
 }
 
+pub fn remove_capture(app: &tauri::AppHandle, id: String) -> crate::history::AppResult<()> {
+    dispatch(app, move |app| { use tauri::Manager; close(&mut *app.state::<crate::Engine>().shelf.lock().map_err(|e| e.to_string())?, &id); refresh(app) })
+}
+
 pub fn notify_shelf(app: &tauri::AppHandle, outcome: &crate::history::Ingested) {
     let capture = match outcome { crate::history::Ingested::Created(c) | crate::history::Ingested::Reused(c) => c.clone() };
     if let Err(error) = dispatch(app, move |app| {

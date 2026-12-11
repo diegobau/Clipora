@@ -17,6 +17,16 @@ This document records what is NOT yet verified or implemented in the Tenderero e
 - The floating shelf window has **not** been observed on a real desktop (no GUI automation available in this session). Verify: window does not appear in taskbar or Alt+Tab, does not steal focus, appears bottom-right on the cursor's monitor at the monitor's DPI, creates one thumbnail per valid clipboard image, and the 8 s timer dismisses items correctly.
 - The informed-consent card and diagnostics panel pass unit tests but have **not** been seen in the running GUI.
 
+## Manual shelf drag verification (T1, S0–S1)
+
+Not verified: the shelf now requests a native drag after pointer movement, but it has not been tested on a Windows desktop or against an external target. A successful command call alone is not evidence of an external drop.
+
+1. Run Clipora with an isolated `CLIPORA_DATA_DIR`, and use the diagnostics test-thumbnail action or capture a non-sensitive image. Keep the source application focused and confirm the shelf appears without stealing focus.
+2. Open an empty File Explorer folder. Drag the shelf thumbnail into it, release, and confirm a PNG appears and opens with the expected pixels. Record Windows version, DPI, and result.
+3. Repeat with a compatible external application that accepts dropped files. Confirm that application receives the image, and record its name and version.
+4. Start another drag and cancel with Escape or drop outside an accepting target. Confirm cancellation feedback, that the thumbnail remains usable, and that its dismissal timer resumes. Also check dragging a pinned item and an unpinned item.
+5. Wait over 60 seconds after a completed or cancelled drag and inspect the operating-system temporary drag directory for cleanup. Record any lingering files or errors; do not interpret a native callback as proof of the target receiving the image.
+
 ## Drag (S5) remaining
 
 - The Tauri `drag` crate exposes `CF_HDROP` (file payload) only. A pure native image format (`CF_DIB` / `CF_DIBV5`) for image-native targets is **not** exposed by the crate and is a known gap. The `build_dib` / `build_hdrop` payload builders exist with unit tests but are not wired.
