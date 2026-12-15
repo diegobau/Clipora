@@ -1,35 +1,60 @@
 version: 2
+# Security updates are governed by repository settings.
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Argentina/Buenos_Aires
     open-pull-requests-limit: 3
+    labels: [dependencies, npm]
     commit-message:
       prefix: chore(deps)
     groups:
+      tauri-js:
+        patterns: ["@tauri-apps/*"]
+        update-types: [minor, patch]
       npm-minor-patch:
         update-types: [minor, patch]
+      npm-major:
+        update-types: [major]
   - package-ecosystem: cargo
     directories:
       - /src-tauri
       - /crates/clipora-core
       - /crates/clipora-platform
     schedule:
-      interval: monthly
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Argentina/Buenos_Aires
     open-pull-requests-limit: 3
+    labels: [dependencies, rust]
     commit-message:
       prefix: chore(deps)
     groups:
+      tauri-core:
+        patterns: [tauri, "tauri-*"]
+        update-types: [minor, patch]
       cargo-minor-patch:
         update-types: [minor, patch]
+      cargo-major:
+        update-types: [major]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Argentina/Buenos_Aires
     open-pull-requests-limit: 3
+    labels: [dependencies, ci]
     commit-message:
-      prefix: chore(deps)
+      prefix: ci(deps)
     groups:
       actions-minor-patch:
         update-types: [minor, patch]
+      actions-major:
+        update-types: [major]
