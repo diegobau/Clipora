@@ -3,20 +3,33 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
   - package-ecosystem: cargo
-    directory: /src-tauri
+    directories:
+      - /src-tauri
+      - /crates/clipora-core
+      - /crates/clipora-platform
     schedule:
-      interval: weekly
-  - package-ecosystem: cargo
-    directory: /crates/clipora-core
-    schedule:
-      interval: weekly
-  - package-ecosystem: cargo
-    directory: /crates/clipora-platform
-    schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

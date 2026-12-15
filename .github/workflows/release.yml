@@ -24,17 +24,30 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - run: npm ci
       # Bundling is disabled in tauri.conf.json; this is an executable, not an installer.
-      - run: npx tauri build --no-bundle
+      - name: Build portable executable with remapped paths
+        shell: pwsh
+        run: |
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
+          $env:CARGO_ENCODED_RUSTFLAGS = @(
+            '--remap-path-prefix', "$env:GITHUB_WORKSPACE=/clipora",
+            '--remap-path-prefix', "$cargoHome=/cargo",
+            '--remap-path-prefix', "$rustupHome=/rustup"
+          ) -join [char]0x1f
+          npx tauri build --no-bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package portable executable and checksum
         shell: pwsh
         run: |
-          Compress-Archive -Path src-tauri/target/release/clipora.exe -DestinationPath clipora-windows.zip
-          $hash = (Get-FileHash clipora-windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  clipora-windows.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $archive = "Clipora-$version-windows-x64-portable.zip"
+          Compress-Archive -Path src-tauri/target/release/clipora.exe, LICENSE, THIRD_PARTY_NOTICES.md -DestinationPath $archive
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $archive" | Out-File -Encoding ascii SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: clipora-windows-executable
           path: |
-            clipora-windows.zip
+            Clipora-*-windows-x64-portable.zip
             SHA256SUMS.txt
           if-no-files-found: error
