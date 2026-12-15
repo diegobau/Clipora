@@ -88,7 +88,7 @@ mod native {
         pub fn stop(mut self) { self.shutdown(); }
         fn shutdown(&mut self) {
             let hwnd = self.hwnd.load(Ordering::Acquire);
-            if hwnd != 0 { unsafe { let _ = PostMessageW(HWND(hwnd as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
+            if hwnd != 0 { unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
             if let Some(thread) = self.thread.take() { let _ = thread.join(); }
         }
     }
@@ -98,9 +98,9 @@ mod native {
         let instance = GetModuleHandleW(None).map_err(|e| PlatformError::Native(format!("GetModuleHandleW: {e}")))?;
         CLASS.get_or_init(|| {
             let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: HINSTANCE(instance.0), lpszClassName: w!("CliporaClipboardMonitor"), ..Default::default() };
-            if RegisterClassW(&class) == 0 { Err(format!("RegisterClassW: {}", windows::core::Error::from_win32())) } else { Ok(()) }
+            if RegisterClassW(&class) == 0 { Err(format!("RegisterClassW: {}", std::io::Error::last_os_error())) } else { Ok(()) }
         }).as_ref().map_err(|e| PlatformError::Native(e.clone()))?;
-        let hwnd = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("CliporaClipboardMonitor"), w!(""), WINDOW_STYLE::default(), 0, 0, 0, 0, HWND_MESSAGE, None, HINSTANCE(instance.0), None)
+        let hwnd = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("CliporaClipboardMonitor"), w!(""), WINDOW_STYLE::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(HINSTANCE(instance.0)), None)
             .map_err(|e| PlatformError::Native(format!("CreateWindowExW: {e}")))?;
         if let Err(e) = AddClipboardFormatListener(hwnd) {
             let _ = DestroyWindow(hwnd);
@@ -159,7 +159,7 @@ mod native {
         let Some(format) = format else { return; };
         let mut opened = false;
         for attempt in 0..5 {
-            if OpenClipboard(hwnd).is_ok() { opened = true; break; }
+            if OpenClipboard(Some(hwnd)).is_ok() { opened = true; break; }
             if attempt < 4 { thread::sleep(Duration::from_millis(10 * (attempt + 1))); }
         }
         if !opened { return; }

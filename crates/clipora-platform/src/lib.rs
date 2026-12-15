@@ -50,7 +50,6 @@ mod windows_backend {
     use super::{retry_while_busy, PlatformError};
     use clipora_core::{Frame, Rect};
     use std::ffi::c_void;
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::{
         BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC,
         ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -59,7 +58,7 @@ mod windows_backend {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
 
     struct ScreenDc(HDC);
-    impl Drop for ScreenDc { fn drop(&mut self) { unsafe { let _ = ReleaseDC(HWND::default(), self.0); } } }
+    impl Drop for ScreenDc { fn drop(&mut self) { unsafe { let _ = ReleaseDC(None, self.0); } } }
     struct MemoryDc(HDC);
     impl Drop for MemoryDc { fn drop(&mut self) { unsafe { let _ = DeleteDC(self.0); } } }
     struct Bitmap(HBITMAP);
@@ -78,9 +77,9 @@ mod windows_backend {
             let byte_count = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4))
                 .filter(|n| *n <= isize::MAX as usize)
                 .ok_or(PlatformError::Capture("virtual desktop image exceeds supported limits"))?;
-            let screen = ScreenDc(GetDC(HWND::default()));
+            let screen = ScreenDc(GetDC(None));
             if screen.0.0.is_null() { return Err(PlatformError::Capture("GetDC failed for virtual desktop")); }
-            let memory = MemoryDc(CreateCompatibleDC(screen.0));
+            let memory = MemoryDc(CreateCompatibleDC(Some(screen.0)));
             if memory.0.0.is_null() { return Err(PlatformError::Capture("CreateCompatibleDC failed")); }
             let mut info = BITMAPINFO::default();
             info.bmiHeader = BITMAPINFOHEADER {
@@ -93,14 +92,14 @@ mod windows_backend {
                 ..Default::default()
             };
             let mut pixels: *mut c_void = std::ptr::null_mut();
-            let raw = CreateDIBSection(screen.0, &info, DIB_RGB_COLORS, &mut pixels, None, 0)
+            let raw = CreateDIBSection(Some(screen.0), &info, DIB_RGB_COLORS, &mut pixels, None, 0)
                 .map_err(|_| PlatformError::Capture("CreateDIBSection failed"))?;
             if raw.0.is_null() || pixels.is_null() { return Err(PlatformError::Capture("CreateDIBSection failed")); }
             let bitmap = Bitmap(raw);
             let old = SelectObject(memory.0, HGDIOBJ(bitmap.0.0));
             if old.0.is_null() { return Err(PlatformError::Capture("SelectObject failed")); }
             let _selection = Selection { dc: memory.0, previous: old };
-            BitBlt(memory.0, 0, 0, width, height, screen.0, x, y, SRCCOPY)
+            BitBlt(memory.0, 0, 0, width, height, Some(screen.0), x, y, SRCCOPY)
                 .map_err(|_| PlatformError::Capture("BitBlt failed for virtual desktop"))?;
             let bgra = std::slice::from_raw_parts(pixels.cast::<u8>(), byte_count);
             let mut rgba = Vec::with_capacity(byte_count);
