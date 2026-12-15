@@ -10,6 +10,17 @@ import { useShelfSettings } from './shelfSettings';
 describe('shelf settings', () => {
   beforeEach(() => invoke.mockReset());
 
+  it('copies each own capture to the clipboard by default', () => {
+    expect(useShelfSettings.getState().copyOnCapture).toBe(true);
+  });
+
+  it('persists the copy-on-capture choice as a boolean', async () => {
+    invoke.mockResolvedValueOnce(undefined);
+    await useShelfSettings.getState().setField('copyOnCapture', false);
+    expect(invoke).toHaveBeenCalledWith('set_shelf_setting', { key: 'copyOnCapture', value: 'false' });
+    expect(useShelfSettings.getState().copyOnCapture).toBe(false);
+  });
+
   it('loads settings into local state', async () => {
     const values = { shelfStyle: 'List', shelfPosition: 'TopLeft', shelfMonitor: 'display', shelfThumbnailSize: 128, shelfMaxVisible: 5, shelfDurationSeconds: 12, shelfPersistIndefinitely: true, shelfAnimation: 'Reduced', shelfOpacity: 0.5, shelfAutohide: true, theme: 'Dark' };
     invoke.mockResolvedValueOnce(values);

@@ -3,23 +3,28 @@ import { invoke } from '@tauri-apps/api/core';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
-import { ArrowDownToLine, Check, Clock3, Copy, Image as ImageIcon, Moon, MousePointer2, Sun, X } from 'lucide-react';
-import { usePreferences } from '../state';
+import { ArrowDownToLine, Check, Clock3, Copy, Image as ImageIcon, Moon, MousePointer2, Settings2, Sun, X } from 'lucide-react';
+import { useTheme } from './useTheme';
+import { useShelfSettings } from '../shelfSettings';
 import { selectionFromDrag, type Point } from '../selection';
 import { Button } from './Button';
 import { MonitorPanel } from './MonitorPanel';
 import { Shelf } from './Shelf';
+import { EllipsisButton } from './EllipsisButton';
+import { SettingsWindow } from './SettingsWindow';
+import { Viewer } from './Viewer';
 
 type Capture = { id: string; width: number; height: number; createdAt: number; copied: boolean };
-type View = 'main' | 'selector' | 'preview' | 'shelf';
+type View = 'main' | 'selector' | 'preview' | 'shelf' | 'settings' | 'viewer';
+type CopyState = { status: 'copying' } | { status: 'copied' } | { status: 'error'; message: string };
 const unavailable = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 async function currentView(): Promise<View> {
   const query = new URLSearchParams(location.search).get('view');
-  if (query === 'selector' || query === 'preview' || query === 'shelf') return query;
+  if (query === 'selector' || query === 'preview' || query === 'shelf' || query === 'settings' || query === 'viewer') return query;
   try {
     const label = getCurrentWindow().label;
-    if (label === 'selector' || label === 'preview' || label === 'shelf') return label;
+    if (label === 'selector' || label === 'preview' || label === 'shelf' || label === 'settings' || label === 'viewer') return label;
   } catch { /* Browser preview falls back to the primary view. */ }
   return 'main';
 }
@@ -27,25 +32,27 @@ async function currentView(): Promise<View> {
 export default function App() {
   const [view, setView] = useState<View>(() => {
     const query = new URLSearchParams(location.search).get('view');
-    return query === 'selector' || query === 'preview' || query === 'shelf' ? query : 'main';
+    return query === 'selector' || query === 'preview' || query === 'shelf' || query === 'settings' || query === 'viewer' ? query : 'main';
   });
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [featured, setFeatured] = useState<Capture | null>(null);
+  const [expandedDetails, setExpandedDetails] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [snapshotSize, setSnapshotSize] = useState({ width: 0, height: 0 });
   const sizeRef = useRef(snapshotSize);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
-  const [copyStatus, setCopyStatus] = useState<{ id: string; message: string } | null>(null);
+  const [copies, setCopies] = useState<Record<string, CopyState>>({});
   const [drag, setDrag] = useState<{ start: Point; end: Point } | null>(null);
   const [keyboardSelection, setKeyboardSelection] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const startRef = useRef<Point | null>(null);
   const keyboardRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const { appearance, setAppearance } = usePreferences();
+  const appearance = useTheme(view === 'main');
+  const setTheme = useShelfSettings(state => state.setField);
 
   const refresh = useCallback(async () => {
-    try { setCaptures(await invoke<Capture[]>('list_captures')); setError(''); setCopyStatus(null); }
+    try { setCaptures(await invoke<Capture[]>('list_captures')); setError(''); }
     catch (e) { setError(`Historial no disponible: ${unavailable(e)}`); }
   }, []);
 
@@ -54,10 +61,13 @@ export default function App() {
     if (view !== 'main') return;
     void refresh();
     void invoke<string | null>('hotkey_error').then(setHotkeyError).catch((e) => setHotkeyError(unavailable(e)));
+    const openPending = () => { void invoke<Capture | null>('take_pending_open_capture').then(capture => { if (capture) { setFeatured(capture); void refresh(); } }).catch(e => setError(unavailable(e))); };
+    const openRegistration = listen('open-capture', openPending);
+    void openRegistration.then(openPending).catch(e => setError(unavailable(e)));
     const registrations = [
       listen('capture-saved', () => { void refresh(); }),
       listen('capture-ingested', () => { void refresh(); }),
-      listen<Capture>('open-capture', ({ payload }) => { setFeatured(payload); void refresh(); }),
+      openRegistration,
       listen<string>('capture-error', ({ payload }) => setError(payload)),
     ];
     return () => { for (const registration of registrations) void registration.then((stop) => stop(), () => {}); };
@@ -68,15 +78,15 @@ export default function App() {
     void action().catch((e) => setError(unavailable(e))).finally(() => setBusy(false));
   };
   const startCapture = () => report(async () => { await invoke('start_capture'); });
+  // Copy feedback lives on the card that was clicked, so the result is visible where the user acted.
   const copyCapture = async (id: string) => {
-    setBusy(true); setError('');
+    setCopies(state => ({ ...state, [id]: { status: 'copying' } }));
     try {
       await invoke('copy_capture_to_clipboard', { id });
-      setCopyStatus({ id, message: 'Copiado al portapapeles' });
-      setTimeout(() => setCopyStatus(null), 2000);
+      setCopies(state => ({ ...state, [id]: { status: 'copied' } }));
     } catch (e) {
-      setError(`No se pudo copiar: ${unavailable(e)}`);
-    } finally { setBusy(false); }
+      setCopies(state => ({ ...state, [id]: { status: 'error', message: `No se pudo copiar: ${unavailable(e)}` } }));
+    }
   };
 
   useEffect(() => {
@@ -143,26 +153,27 @@ export default function App() {
 
   if (view === 'preview') return <Preview onError={setError} />;
   if (view === 'shelf') return <Shelf />;
+  if (view === 'settings') return <SettingsWindow />;
+  if (view === 'viewer') return <Viewer />;
 
   return <main className="app-shell" data-theme={appearance}>
-    <header className="topbar"><a className="brand" href="#history" aria-label="Clipora home"><span className="brand-mark" aria-hidden="true" />Clipora</a><div className="top-actions"><Button aria-label={`Cambiar a ${appearance === 'dark' ? 'claro' : 'oscuro'} apariencia`} onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}>{appearance === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button><Button aria-label="Iniciar captura" variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capturar</Button></div></header>
+    <header className="topbar"><a className="brand" href="#history" aria-label="Clipora home"><span className="brand-mark" aria-hidden="true" />Clipora</a><div className="top-actions"><Button aria-label={`Cambiar a ${appearance === 'dark' ? 'claro' : 'oscuro'} apariencia`} onClick={() => { void setTheme('theme', appearance === 'dark' ? 'Light' : 'Dark').catch(e => setError(unavailable(e))); }}>{appearance === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button><Button onClick={() => report(async () => { await invoke('open_settings'); })}><Settings2 size={16} /> Configuración</Button><Button aria-label="Iniciar captura" variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capturar</Button></div></header>
     <section className="content" id="history"><div className="page-heading"><div><p className="eyebrow">TU BIBLIOTECA</p><h1>Capturas recientes</h1><p className="subheading">Privadas, almacenadas en este dispositivo.</p></div><span className="count">{captures.length} {captures.length === 1 ? 'captura' : 'capturas'}</span></div>
       <MonitorPanel onError={setError} />
       {hotkeyError && <div className="error-banner" role="status">{hotkeyError}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
-      {copyStatus && <div role="status">{copyStatus.message}</div>}
-      {!captures.length ? <div className="empty-state"><span className="empty-icon"><ImageIcon size={25} /></span><h2>Sin capturas aún</h2><p>Tus capturas guardadas aparecerán aquí.</p><Button variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capturar</Button></div> : <div className="capture-grid" role="list" aria-label="Historial de capturas">{captures.map((capture) => <article key={capture.id} className={`capture-card ${featured?.id === capture.id ? 'selected' : ''}`} role="listitem" tabIndex={0} onClick={() => setFeatured(capture)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFeatured(capture); } }}><img className="capture-thumb" src={getPreview(capture)} alt={`Captura, ${capture.width} por ${capture.height} píxeles`} loading="lazy" /><div className="capture-meta"><div><strong>{capture.width} × {capture.height}</strong><span><Clock3 size={13} /> {time(capture.createdAt)}</span></div>{capture.copied ? <span className="copied"><Check size={13} /> Copiado</span> : <Button variant="primary" onClick={(e) => { e.stopPropagation(); void copyCapture(capture.id); }} disabled={busy}><Copy size={13} /> Copiar</Button>}</div></article>)}</div>}
-      {featured && <section className="detail-panel" aria-label="Captura seleccionada"><div className="detail-heading"><div><p className="eyebrow">DETALLES DE CAPTURA</p><h2>{featured.width} × {featured.height}</h2></div><Button aria-label="Cerrar detalles" onClick={() => setFeatured(null)}><X size={17} /></Button></div><img src={convertFileSrc(featured.id, 'clipora')} alt="Captura completa" /><span className="muted">{featured.copied ? 'Copiado al portapapeles' : 'No copiado'}</span><Button onClick={() => report(async () => { await invoke('shelf_show_capture', { id: featured.id }); })} disabled={busy}>Mostrar en bandeja</Button></section>}
+      {!captures.length ? <div className="empty-state"><span className="empty-icon"><ImageIcon size={25} /></span><h2>Sin capturas aún</h2><p>Tus capturas guardadas aparecerán aquí.</p><Button variant="primary" onClick={startCapture} disabled={busy}><MousePointer2 size={16} /> Capturar</Button></div> : <div className="capture-grid" role="list" aria-label="Historial de capturas">{captures.map((capture) => <article key={capture.id} className={`capture-card ${featured?.id === capture.id ? 'selected' : ''}`} role="listitem" tabIndex={0} onClick={() => setFeatured(capture)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFeatured(capture); } }}><img className="capture-thumb" src={getPreview(capture)} alt={`Captura, ${capture.width} por ${capture.height} píxeles`} loading="lazy" /><div className="capture-meta"><div><strong>{capture.width} × {capture.height}</strong><span><Clock3 size={13} /> {time(capture.createdAt)}</span></div>{capture.copied || copies[capture.id]?.status === 'copied' ? <span className="copied"><Check size={13} /> Copiado</span> : <Button variant="primary" onClick={(e) => { e.stopPropagation(); void copyCapture(capture.id); }} disabled={copies[capture.id]?.status === 'copying'}>{copies[capture.id]?.status === 'copying' ? 'Copiando…' : <><Copy size={13} /> Copiar</>}</Button>}{copies[capture.id]?.status === 'error' && <span className="copy-error" role="alert">{(copies[capture.id] as Extract<CopyState, { status: 'error' }>).message}</span>}</div></article>)}</div>}
+      {featured && <section className={expandedDetails ? "detail-panel expanded" : "detail-panel"} aria-label="Captura seleccionada"><div className="detail-heading"><div><p className="eyebrow">DETALLES DE CAPTURA</p><h2>{featured.width} × {featured.height}</h2></div><div className="detail-actions"><EllipsisButton captureId={featured.id} /><Button aria-pressed={expandedDetails} onClick={() => setExpandedDetails(expanded => !expanded)}>Ampliar</Button><Button aria-label="Cerrar detalles" onClick={() => setFeatured(null)}><X size={17} /></Button></div></div><img src={convertFileSrc(featured.id, 'clipora')} alt="Captura completa" /><span className="muted">{featured.copied ? 'Copiado al portapapeles' : 'No copiado'}</span><Button onClick={() => report(async () => { await invoke('shelf_show_capture', { id: featured.id }); })} disabled={busy}>Mostrar en bandeja</Button></section>}
     </section>
   </main>;
 }
 
 function Preview({ onError }: { onError: (message: string) => void }) {
   const [capture, setCapture] = useState<Capture | null>(null);
-  const [status, setStatus] = useState('Listo para arrastrar');
+  const [status, setStatus] = useState('Cargando captura…');
   const down = useRef<{ x: number; y: number } | null>(null);
   const dragging = useRef(false);
-  useEffect(() => { void invoke<Capture>('preview_capture').then(setCapture).catch((e) => setStatus(unavailable(e))); }, []);
+  useEffect(() => { void invoke<Capture>('preview_capture').then((capture) => { setCapture(capture); setStatus('Listo para arrastrar'); }).catch((e) => setStatus(unavailable(e))); }, []);
   const dragCapture = async () => {
     if (!capture || dragging.current) return;
     dragging.current = true;
@@ -172,5 +183,5 @@ function Preview({ onError }: { onError: (message: string) => void }) {
     finally { dragging.current = false; }
   };
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') void invoke('dismiss_preview').catch((err) => onError(unavailable(err))); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onError]);
-  return <main className="preview-window"><div className="preview-title"><span className="brand-mark" /> <strong>Captura de Clipora</strong><Button aria-label="Cerrar vista previa" onClick={() => { void invoke('dismiss_preview').catch((e) => onError(unavailable(e))); }}><X size={17} /></Button></div>{capture ? <><img className="preview-image" src={convertFileSrc(`thumb-${capture.id}`, 'clipora')} alt={`Vista previa de captura, ${capture.width} por ${capture.height} píxeles`} draggable={false} onPointerDown={(e) => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); down.current = { x: e.clientX, y: e.clientY }; } }} onPointerMove={(e) => { const start = down.current; if (start && (e.buttons & 1) && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 6) { down.current = null; e.currentTarget.releasePointerCapture(e.pointerId); void dragCapture(); } }} onLostPointerCapture={() => { down.current = null; }} /><div className="preview-actions"><span><ArrowDownToLine size={16} /> Arrastra imagen a la app</span><span><Copy size={14} /> {capture.copied ? 'Copiado' : 'No copiado'}</span></div><p role="status" className="muted">{status} · Arrastra desde la imagen manteniendo presionado el botón del ratón.</p></> : <p role="status" className="muted">Cargando última captura…</p>}</main>;
+  return <main className="preview-window"><div className="preview-title"><span className="brand-mark" /> <strong>Captura de Clipora</strong><Button aria-label="Cerrar vista previa" onClick={() => { void invoke('dismiss_preview').catch((e) => onError(unavailable(e))); }}><X size={17} /></Button></div>{capture ? <><img className="preview-image" src={convertFileSrc(`thumb-${capture.id}`, 'clipora')} alt={`Vista previa de captura, ${capture.width} por ${capture.height} píxeles`} draggable={false} onPointerDown={(e) => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); down.current = { x: e.clientX, y: e.clientY }; } }} onPointerMove={(e) => { const start = down.current; if (start && (e.buttons & 1) && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 6) { down.current = null; e.currentTarget.releasePointerCapture(e.pointerId); void dragCapture(); } }} onLostPointerCapture={() => { down.current = null; }} /><div className="preview-actions"><span><ArrowDownToLine size={16} /> Arrastra imagen a la app</span><span><Copy size={14} /> {capture.copied ? 'Copiado' : 'No copiado'}</span></div><p role="status" className="muted">{status} · Arrastra desde la imagen manteniendo presionado el botón del ratón.</p></> : <p role="status" className="muted">{status}</p>}</main>;
 }

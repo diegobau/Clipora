@@ -1,6 +1,7 @@
 [package]
 name = "clipora"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
+description = "Local-first Windows screenshot and clipboard image utility"
 edition = "2024"
 license = "MIT"
 

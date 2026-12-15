@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Viewer } from './Viewer';
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), close: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke, convertFileSrc: (id: string) => id }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: mocks.close }) }));
+vi.mock('./useTheme', () => ({ useTheme: () => 'dark' }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+it('closes using the visible toolbar button', async () => {
+  history.replaceState(null, '', '?view=viewer&id=a');
+  mocks.listen.mockResolvedValue(() => {});
+  mocks.close.mockResolvedValue(undefined);
+  mocks.invoke.mockResolvedValue(['a']);
+  render(<Viewer />);
+  await screen.findByText('1 de 1');
+  fireEvent.click(screen.getByRole('button', { name: '✕ Cerrar' }));
+  expect(mocks.close).toHaveBeenCalledTimes(1);
+});
+it('navigates, switches on events, reports action results, confirms deletion and closes', async () => {
+  history.replaceState(null, '', '?view=viewer&id=a');
+  mocks.listen.mockResolvedValue(() => {});
+  mocks.close.mockResolvedValue(undefined);
+  mocks.invoke.mockImplementation((name: string) => Promise.resolve(name === 'viewer_neighbors' ? ['a', 'b'] : name === 'save_capture' ? 'C:/Pictures/a.png' : undefined));
+  render(<Viewer />);
+  await screen.findByText('1 de 2');
+  fireEvent.click(screen.getByText('Copiar'));
+  await screen.findByText('Copiado al portapapeles');
+  fireEvent.click(screen.getByText('Guardar copia en Imágenes'));
+  await screen.findByText('Guardado en: C:/Pictures/a.png');
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  await screen.findByText('2 de 2');
+  expect(screen.getByAltText('Captura completa').getAttribute('src')).toBe('b');
+  const callback = mocks.listen.mock.calls.find(([name]) => name === 'viewer-open')?.[1];
+  act(() => callback({ payload: { id: 'a' } }));
+  await screen.findByText('1 de 2');
+  fireEvent.click(screen.getByText('Eliminar'));
+  expect(screen.getByText('¿Eliminar de forma permanente del historial?')).toBeTruthy();
+  fireEvent.click(screen.getByText('Confirmar'));
+  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('delete_capture', { id: 'a' }));
+  await waitFor(() => expect(screen.getByAltText('Captura completa').getAttribute('src')).toBe('b'));
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(mocks.close).toHaveBeenCalled();
+});

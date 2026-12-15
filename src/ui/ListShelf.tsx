@@ -1,14 +1,9 @@
-import { convertFileSrc } from '@tauri-apps/api/core';
-import { CaptureActions } from './CaptureActions';
 import { useShelf } from './useShelf';
+import { CaptureCard } from './CaptureCard';
 
 type Engine = ReturnType<typeof useShelf>;
 
 export function ListShelf({ shelf }: { shelf: Engine }) {
   const items = shelf.expanded ? shelf.items : shelf.visibleItems;
-  return <div className="shelf-list">{items.map(item => <article key={`${item.capture.id}-${item.addedAt}`} className="shelf-item" style={{ height: 48, display: 'flex', alignItems: 'center', gap: 6 }}>
-    <img src={convertFileSrc(`thumb-${item.capture.id}`, 'clipora')} alt="Captura" draggable={false} style={{ width: 48, height: 48, flexShrink: 0 }} />
-    <div>{item.capture.width} × {item.capture.height} · {new Date(item.addedAt).toLocaleTimeString()}</div>
-    <CaptureActions id={item.capture.id} pinned={item.pinned} toast={shelf.setMessage} close={shelf.closeCapture} pin={shelf.togglePin} />
-  </article>)}</div>;
+  return <div className="shelf-list">{items.map(item => <CaptureCard item={item} viewerOpen={shelf.viewerOpen} confirming={shelf.deleteId !== null} remove={shelf.setDeleteId} toast={shelf.setMessage} close={shelf.closeCapture} pin={shelf.togglePin} durationSeconds={shelf.durationSeconds} persistIndefinitely={shelf.persistIndefinitely} variant="list" key={`${item.capture.id}-${item.addedAt}`} />)}</div>;
 }

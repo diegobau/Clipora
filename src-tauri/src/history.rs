@@ -172,6 +172,13 @@ pub fn list(root: &Path) -> AppResult<Vec<Capture>> {
     statement.query_map([], capture_from_row).map_err(message)?.collect::<Result<_, _>>().map_err(message)
 }
 
+pub fn list_shelf_history(root: &Path, days: u32, now: i64) -> AppResult<Vec<Capture>> {
+    let cutoff = if days == 0 { i64::MIN } else { now.saturating_sub(i64::from(days) * 86_400_000) };
+    let db = database(root)?;
+    let mut statement = db.prepare("SELECT id,width,height,created_at,copied,source,source_app,COALESCE(last_seen_at,created_at),seen_count FROM capture WHERE created_at >= ?1 ORDER BY created_at DESC, id DESC LIMIT 500").map_err(message)?;
+    statement.query_map([cutoff], capture_from_row).map_err(message)?.collect::<Result<_, _>>().map_err(message)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +190,23 @@ mod tests {
 
     fn frame(width: u32, height: u32, rgba: Vec<u8>) -> Frame {
         Frame { bounds: Rect { x: 0, y: 0, width, height }, rgba }
+    }
+
+    #[test]
+    fn shelf_history_filters_days_orders_and_caps_without_deleting() {
+        let root = fixture();
+        let db = database(&root).unwrap();
+        for id in 1..=502 { db.execute("INSERT INTO capture(width,height,created_at,copied) VALUES (1,1,?1,0)", [id * 86_400_000_i64]).unwrap(); }
+        drop(db);
+        let now = 502 * 86_400_000_i64;
+        let recent = list_shelf_history(&root, 3, now).unwrap();
+        assert_eq!(recent.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["502", "501", "500", "499"]);
+        let all = list_shelf_history(&root, 0, now).unwrap();
+        assert_eq!(all.len(), 500);
+        assert_eq!(all.first().unwrap().id, "502");
+        assert_eq!(all.last().unwrap().id, "3");
+        assert_eq!(get(&root, "1").unwrap().id, "1");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

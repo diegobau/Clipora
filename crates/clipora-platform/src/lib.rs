@@ -15,13 +15,31 @@ pub enum PlatformError {
     Capture(&'static str),
     InvalidFrame(String),
     Native(String),
+    /// Another process (or our own monitor) holds the clipboard; retrying may succeed.
+    ClipboardBusy(String),
 }
 
 impl fmt::Display for PlatformError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(message) | Self::Capture(message) => f.write_str(message),
-            Self::InvalidFrame(message) | Self::Native(message) => f.write_str(message),
+            Self::InvalidFrame(message) | Self::Native(message) | Self::ClipboardBusy(message) => f.write_str(message),
+        }
+    }
+}
+
+/// Runs `operation` up to `attempts` times, pausing between attempts, but only while it reports
+/// `ClipboardBusy`. Any other result (success or error) is returned immediately.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn retry_while_busy<T>(attempts: usize, pause: std::time::Duration, mut operation: impl FnMut() -> Result<T, PlatformError>) -> Result<T, PlatformError> {
+    let mut remaining = attempts.max(1);
+    loop {
+        match operation() {
+            Err(PlatformError::ClipboardBusy(_)) if remaining > 1 => {
+                remaining -= 1;
+                std::thread::sleep(pause);
+            }
+            other => return other,
         }
     }
 }
@@ -29,7 +47,7 @@ impl Error for PlatformError {}
 
 #[cfg(windows)]
 mod windows_backend {
-    use super::PlatformError;
+    use super::{retry_while_busy, PlatformError};
     use clipora_core::{Frame, Rect};
     use std::ffi::c_void;
     use windows::Win32::Foundation::HWND;
@@ -91,14 +109,23 @@ mod windows_backend {
         }
     }
 
+    /// Writes the frame to the clipboard. A clipboard held by another process is retried
+    /// briefly (about 0.5 s in total) before reporting `ClipboardBusy`.
     pub fn copy_image(frame: &Frame) -> Result<(), PlatformError> {
         let expected = (frame.bounds.width as usize).checked_mul(frame.bounds.height as usize).and_then(|n| n.checked_mul(4));
         if frame.bounds.width == 0 || frame.bounds.height == 0 || expected != Some(frame.rgba.len()) {
             return Err(PlatformError::InvalidFrame("frame dimensions do not match its RGBA buffer".into()));
         }
+        retry_while_busy(20, std::time::Duration::from_millis(25), || write_image_once(frame))
+    }
+
+    fn write_image_once(frame: &Frame) -> Result<(), PlatformError> {
         let image = arboard::ImageData { width: frame.bounds.width as usize, height: frame.bounds.height as usize, bytes: frame.rgba.clone().into() };
         let mut clipboard = arboard::Clipboard::new().map_err(|e| PlatformError::Native(format!("cannot open clipboard: {e}")))?;
-        clipboard.set_image(image).map_err(|e| PlatformError::Native(format!("cannot write clipboard image: {e}")))
+        clipboard.set_image(image).map_err(|e| match e {
+            arboard::Error::ClipboardOccupied => PlatformError::ClipboardBusy("the clipboard is in use by another application".into()),
+            other => PlatformError::Native(format!("cannot write clipboard image: {other}")),
+        })
     }
 }
 
@@ -119,12 +146,45 @@ pub fn copy_image(_: &Frame) -> Result<(), PlatformError> {
 mod tests {
     use super::*;
     use clipora_core::{Frame, Rect};
+    use std::time::Duration;
 
     #[cfg(windows)]
     #[test]
     fn copy_image_rejects_malformed_frame_before_opening_clipboard() {
         let frame = Frame { bounds: Rect { x: 0, y: 0, width: 2, height: 2 }, rgba: vec![0; 3] };
         assert!(matches!(copy_image(&frame), Err(PlatformError::InvalidFrame(_))));
+    }
+
+    #[test]
+    fn busy_clipboard_is_retried_until_it_opens() {
+        let mut calls = 0;
+        let result = retry_while_busy(5, Duration::ZERO, || {
+            calls += 1;
+            if calls < 3 { Err(PlatformError::ClipboardBusy("held".into())) } else { Ok(calls) }
+        });
+        assert_eq!(result.unwrap(), 3);
+    }
+
+    #[test]
+    fn busy_clipboard_reports_after_all_attempts() {
+        let mut calls = 0;
+        let result: Result<(), _> = retry_while_busy(5, Duration::ZERO, || {
+            calls += 1;
+            Err(PlatformError::ClipboardBusy("held".into()))
+        });
+        assert!(matches!(result, Err(PlatformError::ClipboardBusy(_))));
+        assert_eq!(calls, 5);
+    }
+
+    #[test]
+    fn other_clipboard_errors_are_not_retried() {
+        let mut calls = 0;
+        let result: Result<(), _> = retry_while_busy(5, Duration::ZERO, || {
+            calls += 1;
+            Err(PlatformError::Native("write failed".into()))
+        });
+        assert!(matches!(result, Err(PlatformError::Native(_))));
+        assert_eq!(calls, 1);
     }
 
     #[cfg(not(windows))]

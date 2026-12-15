@@ -31,6 +31,9 @@ pub fn is_autostart_enabled() -> Result<bool, PlatformError> {
 /// Registers (enable=true) or removes (enable=false) Clipora from the Windows Run key.
 #[cfg(windows)]
 pub fn set_autostart(enable: bool) -> Result<(), PlatformError> {
+    if enable && cfg!(debug_assertions) {
+        return Err(PlatformError::Unavailable("Cannot enable autostart from a debug build; use the installed or release build instead."));
+    }
     let exe = std::env::current_exe().map_err(|e| PlatformError::Native(format!("cannot read current exe: {e}")))?;
     if enable {
         let value = run_key_value(&exe);
@@ -69,6 +72,13 @@ pub fn set_autostart(_: bool) -> Result<(), PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(windows, debug_assertions))]
+    #[test]
+    fn debug_build_rejects_enabling_autostart() {
+        let error = set_autostart(true).unwrap_err();
+        assert_eq!(error.to_string(), "Cannot enable autostart from a debug build; use the installed or release build instead.");
+    }
 
     #[test]
     fn quotes_executable_path_with_spaces() {
