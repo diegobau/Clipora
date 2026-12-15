@@ -6,4 +6,4 @@ license = "MIT"
 description = "Platform-independent physical-pixel image types for Clipora"
 
 [dependencies]
-sha2 = { version = "=0.10.9", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }
