@@ -9,6 +9,18 @@ fn event(hash: [u8; 32], sequence: u32) -> IngestEvent { IngestEvent { hash, ori
 fn frame(width: u32, height: u32) -> Frame { Frame { bounds: Rect { x: 0, y: 0, width, height }, rgba: vec![0; 8] } }
 
 #[test]
+fn sha256_abc_known_vector() {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(b"abc");
+    assert_eq!(digest.as_slice(), &[
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+        0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+        0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+        0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+    ]);
+}
+
+#[test]
 fn hashes_include_dimensions_and_are_stable() {
     let a = content_hash(&frame(1, 2));
     assert_ne!(a, content_hash(&frame(2, 1)));
