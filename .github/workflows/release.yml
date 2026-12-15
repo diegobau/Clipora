@@ -1,0 +1,40 @@
+name: Manual Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - run: npm ci
+      # Bundling is disabled in tauri.conf.json; this is an executable, not an installer.
+      - run: npx tauri build --no-bundle
+      - name: Package portable executable and checksum
+        shell: pwsh
+        run: |
+          Compress-Archive -Path src-tauri/target/release/clipora.exe -DestinationPath clipora-windows.zip
+          $hash = (Get-FileHash clipora-windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  clipora-windows.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipora-windows-executable
+          path: |
+            clipora-windows.zip
+            SHA256SUMS.txt
+          if-no-files-found: error

@@ -1,0 +1,16 @@
+name: Bug report
+description: Report a reproducible problem
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Include steps and expected behavior. Do not include private captures.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Clipora version and Windows version
+    validations:
+      required: true

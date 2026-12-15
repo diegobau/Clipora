@@ -1,0 +1,36 @@
+name: Windows CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+            crates/clipora-core/target
+            crates/clipora-platform/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+      - run: cargo test --locked --manifest-path crates/clipora-core/Cargo.toml
+      - run: cargo test --locked --manifest-path crates/clipora-platform/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo check --locked --manifest-path crates/clipora-core/Cargo.toml
+      - run: cargo check --locked --manifest-path crates/clipora-platform/Cargo.toml
+      - run: cargo check --locked --manifest-path src-tauri/Cargo.toml
+  # TODO: Add Linux and macOS jobs after platform backends exist.

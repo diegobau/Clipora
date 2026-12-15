@@ -1,6 +1,6 @@
 # Licensing and distribution boundaries
 
-**Policy:** Clipora is independent. Do not copy or ship ShareX source, binaries or artwork. MIT is the intended license for original Clipora code, subject to dependency review. It does not relicense third-party works.
+**Policy:** Clipora is independent and its name is provisional. ShareX is a behavioral reference only; do not copy or ship its source, binaries or artwork. Original Clipora code is offered under the [MIT license](../LICENSE); this does not relicense third-party works. Dependency and release review remain required.
 
 ## ShareX
 
@@ -30,3 +30,5 @@ Upstream uses both native recording and an FFmpeg path; the clone contains downl
 4. Perform a separate name/logo clearance and obtain publication authorization. Keep a local copy of compliance evidence for each release.
 
 Treat a PoC dependency manifest as input to, not evidence of passing, the release gate. Review Windows and future platform native assets independently.
+
+Original Clipora code: Copyright (c) 2026 Digital Tres. See the [third-party notices](../THIRD_PARTY_NOTICES.md) and complete the release gate before redistribution.

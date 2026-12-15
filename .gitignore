@@ -2,3 +2,19 @@ node_modules/
 dist/
 **/target/
 src-tauri/gen/schemas/
+*.log
+
+# Local and private data
+odd/
+AGENTS.md
+.env*
+*.db
+*.sqlite*
+*.local
+/captures/
+/data/
+/tmp/
+/coverage/
+scripts/demo/out/
+*.msi
+*.exe
