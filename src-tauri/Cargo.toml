@@ -6,7 +6,7 @@ edition = "2024"
 license = "MIT"
 
 [build-dependencies]
-tauri-build = { version = "=2.7.0", features = [] }
+tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
 tauri = { version = "=2.12.0", features = ["tray-icon"] }
