@@ -16,7 +16,7 @@ serde_json = "=1.0.157"
 clipora-core = { path = "../crates/clipora-core" }
 clipora-platform = { path = "../crates/clipora-platform" }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-rusqlite = { version = "=0.43.0", features = ["bundled"] }
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 drag = "=2.1.1"
