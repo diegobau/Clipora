@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import { useShelf } from './useShelf';
+import { capturePointer, releasePointer } from './pointerCapture';
 import { CaptureCard } from './CaptureCard';
 import { clampScroll, HISTORY_CARD_WIDTH, inertiaStep, positionLabel, ropeScrollLeft, wheelScrollLeft } from './historyView';
 import { imageWeight, ropeSag, springPosition } from './ropePhysics';
@@ -67,7 +68,7 @@ export function ClotheslineShelf({ shelf, onInertiaChange }: { shelf: Engine; on
     if (!horizontal || !el || event.button !== 0 || (event.target as HTMLElement).closest('.shelf-item')) return;
     stopFling();
     drag.current = { pointerId: event.pointerId, startX: event.clientX, startScroll: el.scrollLeft, lastX: event.clientX, lastT: Date.now(), velocity: 0 };
-    el.setPointerCapture?.(event.pointerId);
+    capturePointer(el, event.pointerId);
   };
   const ropeMove = (event: PointerEvent<HTMLDivElement>) => {
     const el = scroller.current;
@@ -86,7 +87,7 @@ export function ClotheslineShelf({ shelf, onInertiaChange }: { shelf: Engine; on
     const pull = drag.current;
     if (!el || !pull || pull.pointerId !== event.pointerId) return;
     drag.current = null;
-    el.releasePointerCapture?.(event.pointerId);
+    releasePointer(el, event.pointerId);
     glide(el, Date.now() - pull.lastT > FLING_STALE_MS ? 0 : pull.velocity);
   };
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
