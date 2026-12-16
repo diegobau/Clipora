@@ -37,4 +37,3 @@ jobs:
       - run: cargo check --locked --manifest-path crates/clipora-platform/Cargo.toml
       - run: cargo check --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri build -- --no-bundle
-  # TODO: Add Linux and macOS jobs after platform backends exist.

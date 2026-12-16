@@ -1,0 +1,45 @@
+name: Portability diagnostics
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ci/portability-diagnostics
+
+jobs:
+  compile:
+    name: Compile (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+            crates/clipora-core/target
+            crates/clipora-platform/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Install Ubuntu Tauri build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev
+      - name: Install macOS Tauri build prerequisites
+        if: runner.os == 'macOS'
+        run: xcode-select -p
+      - run: rustup toolchain install stable --profile minimal
+      - run: npm ci
+      - run: npm run build
+      - run: cargo +stable check --locked --manifest-path crates/clipora-core/Cargo.toml
+      - run: cargo +stable check --locked --manifest-path crates/clipora-platform/Cargo.toml
+      - run: cargo +stable check --locked --manifest-path src-tauri/Cargo.toml

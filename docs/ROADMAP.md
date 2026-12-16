@@ -12,6 +12,10 @@
 | 6 — macOS | Native capture/clipboard/shortcut/drag with real permission handling, distribution and signing. | Supported OS matrix, permission denial UX, notarized/signing rehearsal. |
 | 7 — Linux | Separate X11 and Wayland adapters and capability discovery; compositor-dependent restrictions documented. | Verified portal, clipboard and hotkey coverage by environment; unsupported states visible. |
 
+## Cross-platform compile diagnostics
+
+A manually dispatched [portability diagnostics workflow](../.github/workflows/portability.yml) compiles on Ubuntu 22.04 and macOS 14 after building the frontend, using each runner's Tauri 2 native prerequisites and locked Rust checks. Workflow availability is not evidence that a build has passed; a successful compile is not a boot test or evidence of supported native features. macOS/Linux boot, permissions, capture, clipboard and other feature support remain unverified until tested on real machines with real backends. Windows CI remains unchanged in behavior.
+
 ## Windows proof of concept
 
 1. Establish release build, one tray host, shortcut collision behavior and UI dispose/reopen.
