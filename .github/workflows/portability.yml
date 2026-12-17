@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - ci/portability-diagnostics
+      - feat/linux-x11-shelf
 
 jobs:
   compile:

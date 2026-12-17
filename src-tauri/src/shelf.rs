@@ -164,9 +164,33 @@ fn show_without_activation(window: &tauri::WebviewWindow) -> crate::history::App
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(any(test, target_os = "linux"))]
+fn supports_linux_x11(session_type: Option<&str>, display: Option<&str>, wayland_display: Option<&str>) -> bool {
+    if wayland_display.is_some_and(|value| !value.trim().is_empty()) { return false; }
+    match session_type.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) if value.eq_ignore_ascii_case("x11") => true,
+        Some(_) => false,
+        None => display.is_some_and(|value| !value.trim().is_empty()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn show_without_activation(window: &tauri::WebviewWindow) -> crate::history::AppResult<()> {
+    if !supports_linux_x11(
+        std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+        std::env::var("DISPLAY").ok().as_deref(),
+        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+    ) {
+        return Err("The shelf requires an X11 session; Wayland and unknown desktop sessions are not supported".into());
+    }
+    // X11 can display the ordinary Tauri window, but does not provide the Windows
+    // no-activation/capture-exclusion behavior implemented above.
+    window.show().map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn show_without_activation(_window: &tauri::WebviewWindow) -> crate::history::AppResult<()> {
-    Err("Shelf window is only supported on Windows".into())
+    Err("Shelf window is only supported on Windows and Linux X11".into())
 }
 
 pub(crate) fn shelf_always_on_top(viewer_open: bool) -> bool { !viewer_open }
@@ -346,6 +370,14 @@ mod tests {
 
     fn capture(id: &str) -> Capture {
         Capture { id: id.into(), width: 1, height: 1, created_at: 0, copied: false, source: "clipora".into(), source_app: None, last_seen_at: 0, seen_count: 1 }
+    }
+
+    #[test]
+    fn linux_x11_session_detection_is_conservative() {
+        assert!(supports_linux_x11(Some("x11"), Some(":0"), None));
+        assert!(!supports_linux_x11(Some("wayland"), Some(":0"), Some("wayland-0")));
+        assert!(supports_linux_x11(None, Some(":0"), None));
+        assert!(!supports_linux_x11(None, None, None));
     }
 
     #[test]

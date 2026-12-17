@@ -10,7 +10,7 @@
 | 4 — Productivity | Local OCR, text extraction, quick actions, decorative backgrounds, shadows, Markdown. | Offline without keys; portable references, explicit actions. |
 | 5 — Windows launch | Installer/portable, docs, CI, tests, dependency and license audit, optimization. | Verified release artifacts, checksums, real screenshots, and separate publication authorization. |
 | 6 — macOS | Native capture/clipboard/shortcut/drag with real permission handling, distribution and signing. | Supported OS matrix, permission denial UX, notarized/signing rehearsal. |
-| 7 — Linux | Separate X11 and Wayland adapters and capability discovery; compositor-dependent restrictions documented. | Verified portal, clipboard and hotkey coverage by environment; unsupported states visible. |
+| 7 — Linux | Experimental X11-only shelf window from Settings and the diagnostic test-thumbnail action; no real capture, clipboard, global shortcuts, native drag or Wayland support. | Mint 22.3 X11 package and manual shelf smoke checks; compositor-dependent focus/stacking behavior remains to verify. Wayland and native capture capabilities remain unsupported. |
 
 ## Cross-platform compile diagnostics
 
