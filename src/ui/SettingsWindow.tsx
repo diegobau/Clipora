@@ -17,6 +17,7 @@ export function SettingsWindow() {
   const duration = useShelfSettings(state => state.shelfDurationSeconds);
   const persist = useShelfSettings(state => state.shelfPersistIndefinitely);
   const copyOnCapture = useShelfSettings(state => state.copyOnCapture);
+  const allowShelfCapture = useShelfSettings(state => state.allowShelfCapture);
   const shelfHotkey = useShelfSettings(state => state.shelfHotkey);
   const shelfHotkeyError = useShelfSettings(state => state.shelfHotkeyError);
   const opacity = useShelfSettings(state => state.shelfOpacity);
@@ -41,6 +42,7 @@ export function SettingsWindow() {
     <label>Margen vertical <input type="number" min={0} max={400} value={fullOffset} onChange={e => { const value = Number(e.target.value); if (Number.isInteger(value) && value >= 0 && value <= 400) void setField('shelfFullOffsetPx', value).catch(e => setError(String(e))); }} /></label>
     <label>Días de historial <select value={historyDays} onChange={e => { void setField('shelfHistoryDays', Number(e.target.value)).catch(e => setError(String(e))); }}><option value={1}>1</option><option value={3}>3</option><option value={7}>7</option><option value={30}>30</option><option value={90}>90</option><option value={0}>Todo</option></select></label>
     <button className="button" onClick={() => { void invoke('open_shelf').catch(e => setError(String(e))); }}>Mostrar tendedero</button>
+    <label><input type="checkbox" checked={allowShelfCapture} onChange={e => { void setField('allowShelfCapture', e.target.checked).catch(e => setError(String(e))); }} /> Permitir que Clipora aparezca en capturas y grabaciones de pantalla</label>
     <label>Máximo visible <select value={maxVisible} onChange={e => { void setField('shelfMaxVisible', Number(e.target.value)).catch(e => setError(String(e))); }}><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option></select></label>
     <label>Duración (segundos) <input type="number" min={1} max={3600} value={duration} onChange={e => { const value = Number(e.target.value); if (Number.isInteger(value) && value >= 1 && value <= 3600) void setField('shelfDurationSeconds', value).catch(e => setError(String(e))); }} /></label>
     <label><input type="checkbox" checked={persist} onChange={e => { void setField('shelfPersistIndefinitely', e.target.checked).catch(e => setError(String(e))); }} /> Permanencia indefinida</label>

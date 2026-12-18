@@ -11,7 +11,7 @@ export function installDemoRuntime(params: URLSearchParams) {
   const animation = pick('animation', ['Full', 'Reduced', 'None'] as const, 'Full');
   const requested = Number(params.get('count') ?? 12);
   const count = Number.isFinite(requested) ? Math.max(0, Math.min(24, Math.floor(requested))) : 12;
-  const settings: ShelfSettings = { shelfStyle: style, shelfPosition: 'BottomRight', shelfFullPosition: 'TopRight', shelfFullOffsetPx: 80, shelfHistoryDays: 7, shelfMonitor: null, shelfThumbnailSize: 240, shelfMaxVisible: 3, shelfDurationSeconds: 8, shelfPersistIndefinitely: params.get('persist') === '1', shelfAnimation: animation, shelfOpacity: 1, shelfAutohide: false, theme: params.get('theme') === 'light' ? 'Light' : 'Dark', copyOnCapture: true, shelfHotkey: 'Ctrl+Shift+5', shelfHotkeyError: null };
+  const settings: ShelfSettings = { shelfStyle: style, shelfPosition: 'BottomRight', shelfFullPosition: 'TopRight', shelfFullOffsetPx: 80, shelfHistoryDays: 7, shelfMonitor: null, shelfThumbnailSize: 240, shelfMaxVisible: 3, shelfDurationSeconds: 8, shelfPersistIndefinitely: params.get('persist') === '1', shelfAnimation: animation, shelfOpacity: 1, shelfAutohide: false, theme: params.get('theme') === 'light' ? 'Light' : 'Dark', copyOnCapture: true, allowShelfCapture: false, shelfHotkey: 'Ctrl+Shift+5', shelfHotkeyError: null };
   const sizes = [[480, 300], [300, 480], [640, 360], [400, 400], [560, 315]];
   let captures = Array.from({ length: count }, (_, i) => ({ id: String(i + 1), width: sizes[i % sizes.length][0], height: sizes[i % sizes.length][1], createdAt: 1735689600000 - i * 60000, copied: false, source: 'clipora', sourceApp: null, lastSeenAt: 1735689600000 - i * 60000, seenCount: 1 }));
   type Capture = (typeof captures)[number];

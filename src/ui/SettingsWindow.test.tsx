@@ -104,6 +104,15 @@ it('captures, clears and resets the shelf shortcut and shows registration errors
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('set_shelf_setting', { key: 'shelfHotkey', value: '"Ctrl+Shift+5"' }));
 });
 
+it('saves whether Clipora may appear in screen captures', async () => {
+  mocks.invoke.mockImplementation((name: string) => Promise.resolve(name === 'get_autostart' ? false : name === 'get_monitor_state' ? { consent: false, paused: false, running: false } : name === 'get_shelf_settings' ? { shelfStyle: 'Classic', allowShelfCapture: false } : undefined));
+  render(<SettingsWindow />);
+  const toggle = await screen.findByLabelText('Permitir que Clipora aparezca en capturas y grabaciones de pantalla');
+  expect((toggle as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(toggle);
+  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('set_shelf_setting', { key: 'allowShelfCapture', value: 'true' }));
+});
+
 it('groups settings into labeled sections', () => {
   mocks.invoke.mockImplementation((name: string) => Promise.resolve(name === 'get_autostart' ? false : name === 'get_monitor_state' ? { consent: false, paused: false, running: false } : name === 'get_shelf_settings' ? { shelfStyle: 'Classic' } : null));
   render(<SettingsWindow />);

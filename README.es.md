@@ -102,11 +102,11 @@ Activa el inicio automático solo desde un ejecutable de producción, no de depu
 
 ## Configuración
 
-Configuración ofrece estilo y posición de la bandeja, posición y margen vertical del tendedero completo, días de historial, cantidad visible, duración o permanencia indefinida, opacidad y nivel de animación. También permite elegir tema, autorizar o pausar el monitoreo, activar copia al capturar e inicio automático, y cambiar o desactivar el atajo del tendedero. Filtrar el historial no elimina archivos. La vista de historial de la bandeja ordena y filtra las capturas por su fecha de creación (`created_at`) y tiene un límite de 500. Al volver a copiar una imagen antigua, se deduplica y conserva su fecha de creación original.
+Configuración ofrece estilo y posición de la bandeja, posición y margen vertical del tendedero completo, días de historial, cantidad visible, duración o permanencia indefinida, opacidad y nivel de animación. También permite elegir tema, autorizar o pausar el monitoreo, activar copia al capturar e inicio automático, y cambiar o desactivar el atajo del tendedero. La bandeja está excluida de las capturas de pantalla de forma predeterminada; activa «Permitir que Clipora aparezca en capturas y grabaciones de pantalla» para que la bandeja de Clipora aparezca en capturas y grabaciones. Filtrar el historial no elimina archivos. La vista de historial de la bandeja ordena y filtra las capturas por su fecha de creación (`created_at`) y tiene un límite de 500. Al volver a copiar una imagen antigua, se deduplica y conserva su fecha de creación original.
 
 ## Privacidad
 
-Clipora no tiene funciones de red: no hay telemetría, cuentas ni subidas. La política de seguridad de contenido de la aplicación solo permite IPC local; esto se basa en el código fuente y las dependencias directas: consulta [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). El monitoreo comienza solo con consentimiento y puede pausarse o revocarse. Se respetan las marcas de exclusión del portapapeles de Windows en la medida de lo posible; no garantizan que no haya exposición. Imágenes, miniaturas, configuración y metadatos SQLite se guardan localmente, normalmente en `%LOCALAPPDATA%\app.clipora.desktop`, y pueden contener información sensible. Actualmente no se notifican fallos al eliminar archivos; borrar no equivale a un borrado forense. La descarga de herramientas y dependencias requiere conexión.
+Clipora no tiene funciones de red: no hay telemetría, cuentas ni subidas. La política de seguridad de contenido de la aplicación solo permite IPC local; esto se basa en el código fuente y las dependencias directas: consulta [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). El monitoreo comienza solo con consentimiento y puede pausarse o revocarse. Se respetan las marcas de exclusión del portapapeles de Windows en la medida de lo posible; no garantizan que no haya exposición. La opción de visibilidad de la bandeja solo cambia la exclusión de la propia ventana de la bandeja de Clipora; Windows o las herramientas de captura pueden imponer limitaciones y no es una garantía de privacidad. Imágenes, miniaturas, configuración y metadatos SQLite se guardan localmente, normalmente en `%LOCALAPPDATA%\app.clipora.desktop`, y pueden contener información sensible. Actualmente no se notifican fallos al eliminar archivos; borrar no equivale a un borrado forense. La descarga de herramientas y dependencias requiere conexión.
 
 ## Arquitectura
 
@@ -142,7 +142,7 @@ Son planes o ideas, no funciones disponibles ni compromisos con fecha.
 
 - La interfaz de la aplicación está actualmente **solo en español**; se planea i18n.
 - Los ejecutables no están firmados; Windows puede mostrar advertencias de SmartScreen.
-- El texto de las tarjetas del modo Clásico puede quedar recortado. La exclusión de ventanas durante la captura no está garantizada.
+- El texto de las tarjetas del modo Clásico puede quedar recortado. La exclusión de ventanas durante la captura no está garantizada; la bandeja puede mostrarse en capturas si se activa la opción en Configuración.
 - Con Win+Shift+S, en nuestras pruebas la notificación de Recortes de Windows puede aparecer antes que la bandeja; el tiempo depende de tu sistema.
 - Solo se incorporan imágenes del portapapeles, no texto. La aplicación de destino debe aceptar archivos.
 - Falta verificar más combinaciones de DPI, monitores y aplicaciones reales; no se garantiza captura de contenido protegido ni conversión HDR.

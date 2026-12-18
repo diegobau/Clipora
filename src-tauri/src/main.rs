@@ -266,7 +266,7 @@ struct ShelfSettings {
     shelf_duration_seconds: u64, shelf_persist_indefinitely: bool,
     shelf_animation: settings::AnimationIntensity, shelf_opacity: f32,
     shelf_autohide: bool, theme: settings::Theme, copy_on_capture: bool,
-    shelf_hotkey: Option<String>, shelf_hotkey_error: Option<String>,
+    allow_shelf_capture: bool, shelf_hotkey: Option<String>, shelf_hotkey_error: Option<String>,
 }
 
 #[tauri::command]
@@ -274,7 +274,7 @@ fn get_shelf_settings(app: AppHandle, webview: WebviewWindow) -> AppResult<Shelf
     from_main_or_settings(&webview)?;
     let engine = app.state::<Engine>();
     let s = engine.settings.lock().map_err(|e| e.to_string())?;
-    Ok(ShelfSettings { shelf_style: s.shelf_style.clone(), shelf_position: s.shelf_position.clone(), shelf_full_position: s.shelf_full_position.clone(), shelf_full_offset_px: s.shelf_full_offset_px, shelf_history_days: s.shelf_history_days, shelf_monitor: s.shelf_monitor.clone(), shelf_thumbnail_size: s.shelf_thumbnail_size, shelf_max_visible: s.shelf_max_visible, shelf_duration_seconds: s.shelf_duration_seconds, shelf_persist_indefinitely: s.shelf_persist_indefinitely, shelf_animation: s.shelf_animation.clone(), shelf_opacity: s.shelf_opacity, shelf_autohide: s.shelf_autohide, theme: s.theme.clone(), copy_on_capture: s.copy_on_capture, shelf_hotkey: s.shelf_hotkey.clone(), shelf_hotkey_error: app.try_state::<ShelfHotkeyError>().and_then(|error| error.0.lock().ok().and_then(|value| value.clone())) })
+    Ok(ShelfSettings { shelf_style: s.shelf_style.clone(), shelf_position: s.shelf_position.clone(), shelf_full_position: s.shelf_full_position.clone(), shelf_full_offset_px: s.shelf_full_offset_px, shelf_history_days: s.shelf_history_days, shelf_monitor: s.shelf_monitor.clone(), shelf_thumbnail_size: s.shelf_thumbnail_size, shelf_max_visible: s.shelf_max_visible, shelf_duration_seconds: s.shelf_duration_seconds, shelf_persist_indefinitely: s.shelf_persist_indefinitely, shelf_animation: s.shelf_animation.clone(), shelf_opacity: s.shelf_opacity, shelf_autohide: s.shelf_autohide, theme: s.theme.clone(), copy_on_capture: s.copy_on_capture, allow_shelf_capture: s.allow_shelf_capture, shelf_hotkey: s.shelf_hotkey.clone(), shelf_hotkey_error: app.try_state::<ShelfHotkeyError>().and_then(|error| error.0.lock().ok().and_then(|value| value.clone())) })
 }
 
 #[tauri::command]
@@ -300,6 +300,7 @@ fn set_shelf_setting(app: AppHandle, webview: WebviewWindow, key: String, value:
         "shelfOpacity" => { let opacity = parse!(f32); if !(0.1..=1.0).contains(&opacity) { return Err("Opacity must be between 0.1 and 1".into()); } next.shelf_opacity = opacity; },
         "shelfAutohide" => next.shelf_autohide = parse!(bool),
         "copyOnCapture" => next.copy_on_capture = parse!(bool),
+        "allowShelfCapture" => next.allow_shelf_capture = parse!(bool),
         "theme" => next.theme = serde_json::from_value(value.into()).map_err(|e| e.to_string())?,
         _ => return Err("Unknown shelf setting".into()),
     }
@@ -329,7 +330,7 @@ fn set_shelf_setting(app: AppHandle, webview: WebviewWindow, key: String, value:
     if key == "shelfStyle" { shelf::reset_full_override(&engine.shelf_full_override); }
     if key == "theme" { let _ = app.emit_to("main", "theme-changed", &theme); let _ = app.emit_to("settings", "theme-changed", &theme); }
     if matches!(key.as_str(), "shelfPosition" | "shelfFullPosition" | "shelfFullOffsetPx") { shelf::reposition(&app)?; }
-    if matches!(key.as_str(), "shelfStyle" | "shelfHistoryDays" | "shelfMaxVisible" | "shelfDurationSeconds" | "shelfPersistIndefinitely" | "shelfOpacity" | "shelfAnimation") { shelf::settings_changed(&app)?; }
+    if matches!(key.as_str(), "shelfStyle" | "shelfHistoryDays" | "shelfMaxVisible" | "shelfDurationSeconds" | "shelfPersistIndefinitely" | "shelfOpacity" | "shelfAnimation" | "allowShelfCapture") { shelf::settings_changed(&app)?; }
     Ok(())
 }
 

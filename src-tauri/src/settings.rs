@@ -53,12 +53,13 @@ pub struct Settings {
     /// Copy each Clipora-own capture to the clipboard automatically.
     #[serde(default = "copy_on_capture")]
     pub copy_on_capture: bool,
+    pub allow_shelf_capture: bool,
     #[serde(default = "default_shelf_hotkey")]
     pub shelf_hotkey: Option<String>,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { monitor_consent: None, monitor_paused: false, shelf_style: ShelfStyle::default(), shelf_position: ShelfPosition::default(), shelf_full_position: ShelfPosition::TopRight, shelf_full_offset_px: 80, shelf_history_days: 7, shelf_monitor: None, shelf_thumbnail_size: thumbnail_size(), shelf_max_visible: max_visible(), shelf_duration_seconds: duration_seconds(), shelf_persist_indefinitely: false, shelf_animation: AnimationIntensity::default(), shelf_opacity: opacity(), shelf_autohide: false, theme: Theme::default(), copy_on_capture: copy_on_capture(), shelf_hotkey: default_shelf_hotkey() }
+        Self { monitor_consent: None, monitor_paused: false, shelf_style: ShelfStyle::default(), shelf_position: ShelfPosition::default(), shelf_full_position: ShelfPosition::TopRight, shelf_full_offset_px: 80, shelf_history_days: 7, shelf_monitor: None, shelf_thumbnail_size: thumbnail_size(), shelf_max_visible: max_visible(), shelf_duration_seconds: duration_seconds(), shelf_persist_indefinitely: false, shelf_animation: AnimationIntensity::default(), shelf_opacity: opacity(), shelf_autohide: false, theme: Theme::default(), copy_on_capture: copy_on_capture(), allow_shelf_capture: false, shelf_hotkey: default_shelf_hotkey() }
     }
 }
 
@@ -173,6 +174,24 @@ mod tests {
         save(&dir.0, &s).unwrap();
         assert_eq!(load(&dir.0), s);
     }
+    #[test]
+    fn shelf_capture_visibility_defaults_to_excluded_for_new_and_old_settings() {
+        assert!(!Settings::default().allow_shelf_capture);
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.allow_shelf_capture);
+        let dir = TempDir::new();
+        fs::write(dir.0.join("settings.json"), br#"{"monitor_consent":true}"#).unwrap();
+        assert!(!load(&dir.0).allow_shelf_capture);
+    }
+
+    #[test]
+    fn shelf_capture_visibility_roundtrips_when_enabled() {
+        let dir = TempDir::new();
+        let settings = Settings { allow_shelf_capture: true, ..Default::default() };
+        save(&dir.0, &settings).unwrap();
+        assert!(load(&dir.0).allow_shelf_capture);
+    }
+
     #[test]
     fn copy_on_capture_defaults_on_for_new_and_old_settings() {
         assert!(Settings::default().copy_on_capture);

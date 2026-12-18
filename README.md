@@ -102,11 +102,11 @@ Enable autostart only from a production executable, not a debug build: Windows r
 
 ## Configuration
 
-Settings expose shelf style and position, full-width position and vertical offset, history days, visible count, duration or indefinite persistence, opacity and animation level. You can choose a theme, grant or pause clipboard monitoring, toggle copy on capture and autostart, and change or disable the clothesline shortcut. History filtering does not delete files. The shelf history view orders and filters captures by creation time (`created_at`) and is capped at 500. A re-copied old image is deduplicated and keeps its original creation time.
+Settings expose shelf style and position, full-width position and vertical offset, history days, visible count, duration or indefinite persistence, opacity and animation level. You can choose a theme, grant or pause clipboard monitoring, toggle copy on capture and autostart, and change or disable the clothesline shortcut. The shelf is excluded from screen captures by default; enable “Permitir que Clipora aparezca en capturas y grabaciones de pantalla” to let the Clipora shelf appear in captures and recordings. History filtering does not delete files. The shelf history view orders and filters captures by creation time (`created_at`) and is capped at 500. A re-copied old image is deduplicated and keeps its original creation time.
 
 ## Privacy
 
-Clipora has no network features: no telemetry, accounts or uploads. The app's content security policy only allows local IPC; this is based on the source and direct dependencies—see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Monitoring starts only with consent and can be paused or revoked. Windows clipboard exclusion markers are honored on a best-effort basis; they are not a guarantee against exposure. Images, thumbnails, settings and SQLite metadata are stored locally, normally under `%LOCALAPPDATA%\app.clipora.desktop`, and may contain sensitive information. File deletion failures are not currently surfaced; deletion is not forensic erasure. Tool and dependency downloads require network access.
+Clipora has no network features: no telemetry, accounts or uploads. The app's content security policy only allows local IPC; this is based on the source and direct dependencies—see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Monitoring starts only with consent and can be paused or revoked. Windows clipboard exclusion markers are honored on a best-effort basis; they are not a guarantee against exposure. The optional shelf visibility setting only changes capture exclusion for Clipora’s shelf window; Windows and capture tools may impose limitations, and this is not a privacy guarantee. Images, thumbnails, settings and SQLite metadata are stored locally, normally under `%LOCALAPPDATA%\app.clipora.desktop`, and may contain sensitive information. File deletion failures are not currently surfaced; deletion is not forensic erasure. Tool and dependency downloads require network access.
 
 ## Architecture
 
@@ -142,7 +142,7 @@ These are plans or ideas, not available features or dated commitments.
 
 - The application UI is currently **Spanish only**; i18n is planned.
 - Binaries are unsigned; Windows may show SmartScreen warnings.
-- Classic card text may be clipped. Capture exclusion is best-effort, not guaranteed.
+- Classic card text may be clipped. Capture exclusion is best-effort, not guaranteed; the shelf can be made visible in captures in Settings.
 - With Win+Shift+S, in our testing the Windows Snipping Tool notification can appear before the shelf; timing depends on your system.
 - Clipboard ingestion supports images, not text. The drag destination must accept files.
 - Mixed-DPI, multi-monitor and real-app interactions need further verification; protected content and HDR conversion are not guaranteed.

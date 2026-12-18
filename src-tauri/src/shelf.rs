@@ -149,14 +149,28 @@ fn position(window: &tauri::WebviewWindow, monitor: &tauri::Monitor, content: (f
 }
 
 #[cfg(windows)]
-fn show_without_activation(window: &tauri::WebviewWindow) -> crate::history::AppResult<()> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowDisplayAffinity, SetWindowLongW, ShowWindow, GWL_EXSTYLE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+fn capture_affinity(allow_capture: bool) -> windows::Win32::UI::WindowsAndMessaging::WINDOW_DISPLAY_AFFINITY {
+    use windows::Win32::UI::WindowsAndMessaging::{WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+    if allow_capture { WDA_NONE } else { WDA_EXCLUDEFROMCAPTURE }
+}
+
+#[cfg(windows)]
+fn set_capture_visibility(window: &tauri::WebviewWindow, allow_capture: bool) -> crate::history::AppResult<()> {
+    use windows::Win32::UI::WindowsAndMessaging::SetWindowDisplayAffinity;
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
     let hwnd = windows::Win32::Foundation::HWND(hwnd.0 as _);
+    unsafe { SetWindowDisplayAffinity(hwnd, capture_affinity(allow_capture)).map_err(|error| format!("Could not update Clipora shelf capture visibility: {error}")) }
+}
+
+#[cfg(windows)]
+fn show_without_activation(window: &tauri::WebviewWindow) -> crate::history::AppResult<()> {
+    use tauri::Manager;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW, ShowWindow, GWL_EXSTYLE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    let hwnd = windows::Win32::Foundation::HWND(hwnd.0 as _);
+    let allow_capture = window.app_handle().state::<crate::Engine>().settings.lock().map_err(|e| e.to_string())?.allow_shelf_capture;
+    set_capture_visibility(window, allow_capture)?;
     unsafe {
-        if let Err(error) = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
-            eprintln!("Clipora: could not exclude shelf from capture: {error}");
-        }
         let styles = GetWindowLongW(hwnd, GWL_EXSTYLE);
         SetWindowLongW(hwnd, GWL_EXSTYLE, styles | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as i32);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -207,6 +221,14 @@ fn refresh(app: &tauri::AppHandle) -> crate::history::AppResult<()> {
         eprintln!("Clipora: shelf window created and shown without activation");
         window
     };
+    #[cfg(windows)]
+    {
+        let allow_capture = engine.settings.lock().map_err(|e| e.to_string())?.allow_shelf_capture;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let affinity_window = window.clone();
+        app.run_on_main_thread(move || { let _ = tx.send(set_capture_visibility(&affinity_window, allow_capture)); }).map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())??;
+    }
     window.emit("shelf-changed", state).map_err(|e| {
         eprintln!("Clipora: failed to emit shelf-changed: {e}");
         e.to_string()
@@ -457,6 +479,14 @@ mod tests {
         close(&mut items, "12");
         assert!(!authorized_asset(&items, "12"));
         assert!(!authorized_asset(&items, "thumb-12"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn capture_visibility_maps_only_between_excluded_and_unrestricted_affinity() {
+        use windows::Win32::UI::WindowsAndMessaging::{WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+        assert_eq!(capture_affinity(false), WDA_EXCLUDEFROMCAPTURE);
+        assert_eq!(capture_affinity(true), WDA_NONE);
     }
 
     #[test]

@@ -17,6 +17,7 @@ export interface ShelfSettings {
   shelfAutohide: boolean;
   theme: 'System' | 'Dark' | 'Light';
   copyOnCapture: boolean;
+  allowShelfCapture: boolean;
   shelfHotkey: string | null;
   shelfHotkeyError: string | null;
 }
@@ -30,7 +31,7 @@ export const useShelfSettings = create<Store>((set) => ({
   shelfStyle: 'Classic', shelfPosition: 'BottomRight', shelfFullPosition: 'TopRight', shelfFullOffsetPx: 80, shelfHistoryDays: 7, shelfMonitor: null,
   shelfThumbnailSize: 240, shelfMaxVisible: 3, shelfDurationSeconds: 8,
   shelfPersistIndefinitely: false, shelfAnimation: 'Full', shelfOpacity: 1,
-  shelfAutohide: false, theme: 'System', copyOnCapture: true, shelfHotkey: 'Ctrl+Shift+5', shelfHotkeyError: null,
+  shelfAutohide: false, theme: 'System', copyOnCapture: true, allowShelfCapture: false, shelfHotkey: 'Ctrl+Shift+5', shelfHotkeyError: null,
   load: async () => {
     set(await invoke<ShelfSettings>('get_shelf_settings'));
   },

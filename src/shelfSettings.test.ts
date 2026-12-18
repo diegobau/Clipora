@@ -29,6 +29,14 @@ describe('shelf settings', () => {
     expect(useShelfSettings.getState()).toMatchObject(values);
   });
 
+  it('defaults to excluding the shelf and persists the capture visibility preference', async () => {
+    expect(useShelfSettings.getState().allowShelfCapture).toBe(false);
+    invoke.mockResolvedValueOnce(undefined);
+    await useShelfSettings.getState().setField('allowShelfCapture', true);
+    expect(invoke).toHaveBeenCalledWith('set_shelf_setting', { key: 'allowShelfCapture', value: 'true' });
+    expect(useShelfSettings.getState().allowShelfCapture).toBe(true);
+  });
+
   it('persists and updates a field', async () => {
     invoke.mockResolvedValueOnce(undefined);
     await useShelfSettings.getState().setField('shelfStyle', 'Clothesline');
